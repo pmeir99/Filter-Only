@@ -62,9 +62,11 @@ extension Workbench {
                         group.addTask {
                             do {
                                 try Task.checkCancellation()
+                                // Parallelize across files. Waiting on a second detector task here
+                                // can occupy every worker before that detector gets to run.
                                 let result = try await pipeline(sample.url, settings: chosen, policy: policy,
                                                                 expected: sample.expected(chosen.target),
-                                                                warmup: warmup, movieProgress: movie)
+                                                                warmup: warmup, movieProgress: movie, overlapDetectors: false)
                                 try Task.checkCancellation()
                                 return (index, .finished(result, galleryThumbnail(result.preview)))
                             } catch is CancellationError {

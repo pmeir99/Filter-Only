@@ -26,4 +26,4 @@ The highest working raster limit is 80 megapixels per frame. Static SVGs are ras
 
 The video guide describes frame selection, model input buffer reuse, per-frame evidence, release comparisons and candidate accuracy experiments. [Video filtration and tuning](video.md)
 
-The gallery overlaps preprocessing, detection and rendering across up to four files. Each cached model serializes its own synchronous predictions. Different models can run together. Profile comparisons still process their inputs sequentially to keep measurements comparable.
+The gallery processes up to four files concurrently. Each gallery worker runs its selected detectors in sequence. This keeps the worker pool available to finish scans even on a Mac with fewer than four processing cores. Different workers can use different models at the same time, and each shared model handles one synchronous prediction at a time. Single-file runs can overlap their people and skin detectors. Profile comparisons process their inputs sequentially to keep measurements comparable.

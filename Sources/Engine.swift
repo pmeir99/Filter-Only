@@ -52,14 +52,17 @@ final class Job {
     let folder: URL
     let records: FileHandle
     let movieProgress: MovieProgress?
+    let overlapDetectors: Bool
     let start = clockMS()
     var summary: Summary
     var firstFrame: FrameRecord?
     var preview: URL?
     var previewIsMasked = false
     private var expectedMaskOnOutput = false
-    init(file: URL, settings: Settings, policy: Policy, expected: String?, movieProgress: MovieProgress?) throws {
+    init(file: URL, settings: Settings, policy: Policy, expected: String?, movieProgress: MovieProgress?,
+         overlapDetectors: Bool) throws {
         self.movieProgress = movieProgress
+        self.overlapDetectors = overlapDetectors
         folder = workRoot.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let log = folder.appendingPathComponent("frames.jsonl")
@@ -102,7 +105,8 @@ final class Job {
         var reason = "", painted: CIImage?, state = "Failed"
         do {
             try ScanTimings.recording(trace) {
-                let (people, explanation) = try detectFrame(thumbnail,size:size,settings:settings,policy:policy,trace:trace)
+                let (people, explanation) = try detectFrame(thumbnail, size: size, settings: settings, policy: policy,
+                                                            trace: trace, overlapDetectors: overlapDetectors)
                 reason = explanation
                 if let people {
                     trace.next("full-resolution decode")
@@ -161,8 +165,9 @@ func isMovieInput(_ url: URL) -> Bool {
 }
 
 func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? = nil, warmup: Task<Void, Never>? = nil,
-              movieProgress: MovieProgress? = nil) async throws -> ResultFile {
-    let job = try Job(file: url, settings: settings, policy: policy, expected: expected, movieProgress: movieProgress)
+              movieProgress: MovieProgress? = nil, overlapDetectors: Bool = true) async throws -> ResultFile {
+    let job = try Job(file: url, settings: settings, policy: policy, expected: expected,
+                      movieProgress: movieProgress, overlapDetectors: overlapDetectors)
     do {
         try Task.checkCancellation()
         let originals = job.folder.appendingPathComponent("original")
