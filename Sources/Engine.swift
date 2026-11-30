@@ -62,6 +62,7 @@ final class Job {
     var preview: URL?
     var originalPreview: URL?
     private var expectedMaskOnOutput = false
+    private var detailCache: FaceAttributeCache?
     init(file: URL, settings: Settings, policy: Policy, expected: String?, movieProgress: MovieProgress?,
          overlapDetectors: Bool) throws {
         self.movieProgress = movieProgress
@@ -72,8 +73,11 @@ final class Job {
         try Data().write(to: log); records = try FileHandle(forWritingTo: log)
         summary = Summary(file: file.lastPathComponent, settings: settings, policy: policy, expected: expected)
         if settings.nsfwBlock { summary.fullyBlockedFrames = 0 }
-        if expected != nil, let labels = (try? Sample.all())?.first(where:{ $0.file == file.lastPathComponent })?.expectedFrames {
-            summary.expectedFrames = labels; summary.mismatchedFrames = []
+        if expected != nil, let sample = (try? Sample.all())?.first(where: { $0.file == file.lastPathComponent }),
+           let labels = sample.expectedFrames(for: settings) {
+            summary.expectedFrames = labels
+            summary.expectedFullBlocks = sample.expectedFullBlocks(for: settings)
+            summary.mismatchedFrames = []
         }
     }
     /// Vision and the codecs can wait for their own dispatch work. Suspend the
@@ -112,7 +116,11 @@ final class Job {
         if let labels = summary.expectedFrames, labels.indices.contains(labelIndex) {
             f.expected = labels[labelIndex]
             if f.expected == "Masked" { expectedMaskOnOutput = true }
-            if f.decision != f.expected { summary.mismatchedFrames?.append(f.index) }
+            if let fullBlocks = summary.expectedFullBlocks, fullBlocks.indices.contains(labelIndex) {
+                f.expectedFullyBlocked = fullBlocks[labelIndex]
+            }
+            let wrongCoverage = f.expectedFullyBlocked.map { $0 != (f.decision == "Masked" && f.adult?.blocksFrame == true) } ?? false
+            if f.decision != f.expected || wrongCoverage { summary.mismatchedFrames?.append(f.index) }
         }
         var data = try JSONEncoder().encode(f); data.append(10); try records.write(contentsOf: data)
         summary.frames += 1
@@ -146,8 +154,10 @@ final class Job {
                         return
                     }
                 }
+                trace.collectPersonDetails = settings.personDetails
+                if settings.personDetails && time != nil && detailCache == nil { detailCache = FaceAttributeCache() }
                 let (people, explanation) = try detectFrame(thumbnail, size: size, settings: settings, policy: policy,
-                                                            trace: trace, overlapDetectors: overlapDetectors)
+                                                            trace: trace, overlapDetectors: overlapDetectors, detailCache: detailCache)
                 reason = explanation
                 if let people {
                     trace.next("full-resolution decode")
@@ -163,13 +173,15 @@ final class Job {
             trace.next("failed")
             try record(FrameRecord(index: index, width: Int(size.width), height: Int(size.height), timestampSeconds: time,
                                    decision: state, reason: reason, ms: clockMS()-started, stages: trace.stages, models: trace.models, findings: trace.findings,
-                                   sourceFrame: sourceFrame, outputTimestampSeconds: outputTime, adult: adult))
+                                   sourceFrame: sourceFrame, outputTimestampSeconds: outputTime, adult: adult,
+                               personDetails: trace.personDetails, personDetailsError: trace.personDetailsError))
             throw FilterError.message(reason)
         }
         trace.next("complete")
         try record(FrameRecord(index: index, width: Int(size.width), height: Int(size.height), timestampSeconds: time,
                                decision: state, reason: reason, ms: clockMS()-started, stages: trace.stages, models: trace.models, findings: trace.findings,
-                               sourceFrame: sourceFrame, outputTimestampSeconds: outputTime, adult: adult))
+                               sourceFrame: sourceFrame, outputTimestampSeconds: outputTime, adult: adult,
+                               personDetails: trace.personDetails, personDetailsError: trace.personDetailsError))
         if firstFrame?.index == index {
             let source = painted ?? CIImage(cgImage: thumbnail)
             let scale = min(1.0, 820 / max(source.extent.width,source.extent.height))

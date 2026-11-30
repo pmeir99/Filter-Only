@@ -47,6 +47,22 @@ if precision_report.is_file():
         row = precision[name]
         label = 'FP32 (shipped)' if name == 'FP32' else 'FP16 comparison'
         lines.append(f"| {label} | {row['medianMS']:.1f} ms | {row['p95MS']:.1f} ms | {100 * row['maxProbabilityError']:.3f} percentage points |")
+details_report = directory / 'person-details-benchmark.json'
+if details_report.is_file():
+    details = json.loads(details_report.read_text())
+    lines += ['', '## Person details (Beta)', '',
+              'Five warm passes alternated enabled and disabled scans. End-to-end measurements include import, filtering, preview and export. Face-model timing covers one 128 px face. Complete analysis also includes face localization, crop preparation and matching.',
+              '', '| Measurement | Observations | Median | p95 |', '| --- | ---: | ---: | ---: |']
+    for key, label in [('inference', 'Face model'), ('analysis', 'Complete face analysis'),
+                       ('faceOff', 'Portrait, off'), ('faceOn', 'Portrait, on'),
+                       ('clearOff', 'Empty scene, off'), ('clearOn', 'Empty scene, on')]:
+        row = details['timings'][key]
+        lines.append(f"| {label} | {row['count']} | {row['medianMS']:.1f} ms | {row['p95MS']:.1f} ms |")
+    lines += ['', '| Historical portrait | Age group returned | Appearance returned |', '| --- | --- | --- |']
+    for case in details['observations']:
+        lines.append(f"| {case['control']} | {case['ageGroup']} | {case['presentation']} |")
+    lines += ['', 'These portraits check integration. Population accuracy and performance near the age boundary require a broader, independently labeled evaluation.']
+    lines += ['', f"[Age and appearance measurements]({base}/download/{tag}/person-details-benchmark.json) · [Offline web samples and frame results]({base}/download/{tag}/web-media.json)"]
 video_report = directory / 'video-benchmark.json'
 if video_report.is_file():
     video = json.loads(video_report.read_text())

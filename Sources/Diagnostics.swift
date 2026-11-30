@@ -20,9 +20,12 @@ struct FrameRecord: Codable {
     let stages, models: [Measurement]
     let findings: [Finding]
     var expected: String? = nil
+    var expectedFullyBlocked: Bool?
     var sourceFrame: Int?
     var outputTimestampSeconds: Double?
     var adult: AdultScreening?
+    var personDetails: [PersonDetail]?
+    var personDetailsError: String?
 }
 
 struct AdultScreening: Codable {
@@ -45,6 +48,11 @@ final class ScanTimings {
     private(set) var phase = "analysis input"
     var stages = [Measurement](), models = [Measurement](), findings = [Finding]()
     var recognition: String?
+    var collectPersonDetails = false
+    var detailFaceAnchors: [PersonAnchor]?
+    var referenceBodies, referenceStandaloneFaces: [CGRect]?
+    var personDetails: [PersonDetail]?
+    var personDetailsError: String?
     func next(_ name: String) {
         let now = clockMS()
         stages.append(Measurement(stage: phase, ms: now - started))
@@ -78,6 +86,7 @@ struct Summary: Codable {
     var totalMS = 0.0
     var expected: String?
     var expectedFrames: [String]?
+    var expectedFullBlocks: [Bool]?
     var mismatchedFrames: [Int]?
 }
 private func machineModel() -> String {

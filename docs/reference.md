@@ -13,7 +13,7 @@ This reference is generated from the build and configuration files.
 | PDF | Inspect every rendered static page. Masked PDFs flatten all pages at 144 dpi. Encrypted, annotated or interactive documents may require a flattened input. |
 | MOV, MP4, M4V and other AVFoundation-decodable movies | Inspect every displayed source frame by default. Fast video filtration caps high-rate movies at 30 fps before inference. Masked and rate-converted copies use H.264 MOV with compatible audio on the source timeline. |
 | Audio-only and unsupported streams | Report an explicit unsupported result. No filtered output is offered. |
-| WebM, MKV, AVI, WMV, MPEG-TS, FLV, Ogg video and MXF | The bundled network-disabled FFmpeg 9.1 decoder handles common VP8/VP9, H.264, HEVC, MPEG, WMV and other supported tracks. A temporary ProRes/PCM movie feeds the same frame pipeline. |
+| WebM, MKV, AVI, WMV, MPEG-TS, FLV, Ogg video and MXF | The bundled network-disabled FFmpeg 9.1 decoder handles AV1 via bundled dav1d 1.5.4, VP8/VP9, H.264, HEVC, MPEG, WMV and other supported tracks. A temporary ProRes/PCM movie feeds the same frame pipeline. |
 | QOI, EXR, HDR, PCX, DPX, PFM and Netpbm stills | Decode locally to a working RGBA image. A clear result retains the original file and a masked result exports as PNG. |
 
 ## Configuration
@@ -48,6 +48,7 @@ This reference is generated from the build and configuration files.
 | [yolo26l-seg.zip](https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26l-seg.mlpackage.zip) | `0bbd8fa0586eee0d63a62d96dddb62720c60dfaf4b1018e6be983ab13b419071` |
 | [yolo26x-seg.zip](https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26x-seg.mlpackage.zip) | `abaa7a2fe6042879c6adcad0bf1483bcdbba24e477f0d7a4d99557b2aa7d78c0` |
 | [adult-mobilenet.zip](https://github.com/GantMan/nsfw_model/releases/download/1.2.0/mobilenet_v2_140_224.1.zip) | `22c0892695929639c16ea302996b8f64df9c52e7a6c1d874c1de1047bfe109f7` |
+| [fastface-large128.onnx](https://huggingface.co/iFurySt/fastface/resolve/15240f03bb257385305e5985e04e6d2477a242fa/models/fastface-large-128/model_fp32.onnx) | `359532121277eed67423c91b1b68eb45fbb80e2f6172ce0605da423afc6dced8` |
 
 ## Apple silicon build runners
 

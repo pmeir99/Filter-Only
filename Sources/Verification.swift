@@ -44,6 +44,21 @@ func verifyTreatments(_ samples: [Sample], policy: Policy) async throws {
             }
         }
     }
+    // An existing installation keeps its saved masking choices and opts in explicitly.
+    var preferences = Settings()
+    preferences.target = .people
+    preferences.profile = .large
+    preferences.nsfwBlock = false
+    guard !preferences.personDetails else { throw FilterError.message("Person details must default to off.") }
+    let encoded = try JSONEncoder().encode(preferences)
+    var legacy = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+    legacy.removeValue(forKey: "personDetails")
+    let upgraded = try JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: legacy))
+    guard upgraded == preferences else { throw FilterError.message("The person details upgrade changed existing preferences.") }
+    preferences.personDetails = true
+    let enabled = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(preferences))
+    guard enabled == preferences else { throw FilterError.message("The person details preference did not survive a relaunch.") }
+
     // Check that remote configuration cannot change the accepted schema or
     // smuggle invalid threshold values into the next scan.
     var bad = try JSONSerialization.jsonObject(with:JSONEncoder().encode(policy)) as! [String:Any]
@@ -51,6 +66,18 @@ func verifyTreatments(_ samples: [Sample], policy: Policy) async throws {
     let invalid = try JSONSerialization.data(withJSONObject:bad)
     guard (try? Policy.parse(invalid)) == nil else { throw FilterError.message("Invalid tuning accepted.") }
     var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(policy)) as! [String: Any]
+    for key in ["ageBoundaryMarginYears", "ageGroupMinimumProbability", "appearanceMinimumProbability", "minimumFacePixels"] {
+        var invalid = fields
+        invalid[key] = 0
+        let data = try JSONSerialization.data(withJSONObject: invalid)
+        guard (try? Policy.parse(data)) == nil else { throw FilterError.message("Invalid beta configuration: " + key) }
+        fields.removeValue(forKey: key)
+    }
+    let previous = try Policy.parse(JSONSerialization.data(withJSONObject: fields))
+    guard previous.attributeAgeMargin == 5, previous.attributeAgeConfidence == 0.8,
+          previous.attributeAppearanceConfidence == 0.9, previous.attributeMinFacePixels == 32 else {
+        throw FilterError.message("Older configurations lost the beta defaults.")
+    }
     fields.removeValue(forKey: "adultThreshold")
     fields.removeValue(forKey: "adultReviewFraction")
     let old = try Policy.parse(JSONSerialization.data(withJSONObject: fields))

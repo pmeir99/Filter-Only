@@ -13,7 +13,7 @@ private final class SkinPass {
 }
 
 func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Policy, trace: ScanTimings,
-                 overlapDetectors: Bool = true) throws -> (ConfirmedPeople?,String) {
+                 overlapDetectors: Bool = true, detailCache: FaceAttributeCache? = nil) throws -> (ConfirmedPeople?,String) {
     let skinPass = SkinPass(), group = DispatchGroup()
     if settings.target == .both && overlapDetectors {
         DispatchQueue.global(qos:.userInitiated).async(group:group) { skinPass.run(image,policy,refineEdges:false) }
@@ -48,6 +48,7 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
     // warrants the more expensive recovery matte.
     var support = (people?.mattes.flatMap(\.regions) ?? []) + (people?.faces ?? [])
     var checkedFaces: [PersonAnchor]?
+    var checkedBodies: [CGRect]?
     let small = edge <= 128
     if people == nil && (settings.profile != .reference || settings.skinOnly) &&
         (!settings.skinOnly || (small && skinMatte != nil)) {
@@ -56,7 +57,8 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
         var anchors: [PersonAnchor]
         if small {
             anchors = try nativePeople(raster, paddedRetry: true)
-            if anchors.isEmpty { anchors = try FaceBoxes.detect(image) }
+            if trace.collectPersonDetails { checkedBodies = anchors.filter { !$0.isFace }.map(\.box) }
+            if anchors.isEmpty { anchors = try FaceBoxes.detect(image, trace: trace) }
         } else {
             anchors = try nativeFaces(raster)
         }
@@ -90,7 +92,9 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
             if let checkedFaces { support += checkedFaces.map(\.box) }
             if proposals.contains(where: { !accepted($0) }) { support += try hands(raster).map(\.box) }
             if checkedFaces == nil && proposals.contains(where: { !accepted($0) }) {
-                support += try nativeFaces(raster).map(\.box)
+                let faceAnchors = try nativeFaces(raster)
+                checkedFaces = faceAnchors
+                support += faceAnchors.map(\.box)
             }
         }
         let retained = proposals.indices.filter { accepted(proposals[$0]) }
@@ -102,6 +106,11 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
     if settings.target != .people {
         trace.findings += skinPass.trace.findings
         reasons.append("\(skinMatte?.regions.count ?? 0) accepted skin regions (primary seed \(policy.skinSeed), edge \(policy.skinEdge), minimum \(policy.minimumSkinPixels) px)")
+    }
+    if trace.collectPersonDetails {
+        describePeople(image, people: people, skinOnly: settings.skinOnly, policy: policy,
+                       knownFaces: checkedFaces?.map(\.box), knownBodies: checkedBodies,
+                       hasSkin: skinMatte != nil, trace: trace, cache: detailCache)
     }
     var mattes = people?.mattes ?? []
     if let skinMatte { mattes.append(skinMatte) }

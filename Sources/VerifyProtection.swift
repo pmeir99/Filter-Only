@@ -109,7 +109,7 @@ private func verifyCompressedPeople(_ samples: [Sample], policy: Policy, directo
     }
 }
 
-/// These museum controls are build inputs only. Keep originals and comparisons out of release diagnostics.
+/// Keep original museum controls and visual comparisons out of release diagnostics.
 func verifyProtection(_ samples: [Sample], policy: Policy, fixtures: URL, report: URL) async throws {
     let scratch = workRoot.appendingPathComponent("protection-checks")
     try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)

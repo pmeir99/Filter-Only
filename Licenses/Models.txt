@@ -6,3 +6,5 @@ https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter
 Apple model gallery: DeepLabV3 FP16 (Google, Apache License 2.0) and YOLOv3 INT8 LUT.
 https://developer.apple.com/machine-learning/models/
 See individual notices for YuNet, YOLOv3, resvg and GitHub CLI.
+FastFace MobileNetV3-Large-128, iFurySt, Apache License 2.0.
+https://huggingface.co/iFurySt/fastface/tree/15240f03bb257385305e5985e04e6d2477a242fa/models/fastface-large-128

@@ -238,7 +238,7 @@ func recognize(_ thumb: CGImage, longestEdge: Int, settings env: [String:String]
     let raster = try recognitionRaster(thumb)
     var anchors = try nativePeople(raster,paddedRetry:longestEdge<=96)
     trace.next("faceLandmarks")
-    anchors += try FaceBoxes.detect(thumb)
+    anchors += try FaceBoxes.detect(thumb, trace: trace)
     trace.next("objectDetection")
     anchors += try objectPeople(raster)
     // With no anchors, only a hand can change a clear result. For tiny artwork
@@ -321,6 +321,10 @@ func recognize(_ thumb: CGImage, longestEdge: Int, settings env: [String:String]
         supportingFaces.formUnion(try confirmFaces(unresolvedFaces,anchors:anchors,image:thumb))
     }
     let faceOvals = supportingFaces.map { anchors[$0].box }
+    if trace.collectPersonDetails {
+        trace.referenceBodies = confirmed.sorted().filter { !anchors[$0].isFace && !anchors[$0].hand }.map { anchors[$0].box }
+        trace.referenceStandaloneFaces = confirmed.sorted().filter { anchors[$0].isFace }.map { anchors[$0].box }
+    }
     let regions = mattes.reduce(0) { $0 + $1.regions.count } + faceOvals.count
     let faces = anchors.filter(\.isFace).count
     let objects = anchors.filter { $0.objectScore != nil }.count

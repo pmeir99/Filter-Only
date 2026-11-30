@@ -2,6 +2,20 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 [[ "$(uname -sm)" == "Darwin arm64" ]] || { echo "An Apple silicon Mac is required." >&2; exit 1; }
+# Build Liquid Glass for macOS 26 while preserving the legacy runtime fallback.
+sdk_supports_glass() {
+  local sdk
+  sdk=$(xcrun --sdk macosx --show-sdk-version 2>/dev/null) || return 1
+  [[ ${sdk%%.*} =~ ^[0-9]+$ ]] && (( ${sdk%%.*} >= 26 ))
+}
+if ! sdk_supports_glass; then
+  for xcode in /Applications/Xcode*.app; do
+    [[ -d "$xcode/Contents/Developer" ]] || continue
+    export DEVELOPER_DIR="$xcode/Contents/Developer"
+    sdk_supports_glass && break
+  done
+fi
+sdk_supports_glass || { echo "Building Filter Only requires the macOS 26 SDK or newer." >&2; exit 1; }
 export MACOSX_DEPLOYMENT_TARGET=14.0
 build=.build
 cache="$build/assets"
@@ -16,12 +30,15 @@ mkdir -p "$contents/MacOS" "$contents/Helpers" "$resources"
 xcrun swiftc -O -whole-module-optimization -swift-version 5 Sources/*.swift Sources/Reference/*.swift -o "$contents/MacOS/FilterOnly"
 xcrun swiftc -O -parse-as-library Helpers/Replace.swift -o "$contents/Helpers/replace"
 python3 Tools/fetch.py "$cache"
-bash Tools/build-ffmpeg.sh "$cache/ffmpeg-9.1.tar.xz" "$contents/Helpers/ffmpeg"
+bash Tools/build-ffmpeg.sh "$cache/ffmpeg-9.1.tar.xz" "$cache/dav1d-1.5.4.tar.xz" "$contents/Helpers/ffmpeg"
 for name in yolo26{n,s,m,l,x}-seg; do
   unzip -oq "$cache/$name.zip" -d "$stage/$name"
   xcrun coremlcompiler compile "$stage/$name/$name.mlpackage" "$resources"
 done
 for model in "$cache/"*.mlmodel; do xcrun coremlcompiler compile "$model" "$resources"; done
+python3 Tools/convert_attributes.py "$cache/fastface-large128.onnx" "$stage/FaceAttributes.mlpackage"
+python3 Tests/check_attributes.py "$cache/fastface-large128.onnx" "$stage/FaceAttributes.mlpackage" "$cache"
+xcrun coremlcompiler compile "$stage/FaceAttributes.mlpackage" "$resources"
 python3 Tools/convert_skin.py "$cache/selfie.tflite" "$stage/SelfieSkin.mlpackage"
 python3 Tests/check_skin.py "$stage/SelfieSkin.mlpackage" "$cache"
 xcrun coremlcompiler compile "$stage/SelfieSkin.mlpackage" "$resources"

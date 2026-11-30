@@ -43,7 +43,7 @@ extension Workbench {
     }
 
     func runGallery(_ samples: [Sample], warmup: Task<Void, Never>?) {
-        let items = samples.map { GalleryItem(url: $0.url, sample: $0, expected: $0.expected(settings.target)) }
+        let items = samples.map { GalleryItem(url: $0.url, sample: $0, expected: $0.expected(settings)) }
         runGallery(items, warmup: warmup)
     }
 
@@ -83,7 +83,8 @@ extension Workbench {
                                                                 expected: item.expected,
                                                                 warmup: warmup, movieProgress: movie, overlapDetectors: false)
                                 try Task.checkCancellation()
-                                return (index, .finished(result, item.sample == nil ? nil : galleryThumbnail(result.preview)))
+                                let preview = item.sample?.allowsGalleryPreview(result) == true ? galleryThumbnail(result.preview) : nil
+                                return (index, .finished(result, preview))
                             } catch is CancellationError {
                                 return (index, .cancelled)
                             } catch {
@@ -166,7 +167,7 @@ private struct GalleryCard: View {
             else { card.accessibilityElement(children: .combine) }
         }
         .accessibilityIdentifier("gallery-" + item.file)
-        .help(item.result?.summary.reason ?? item.sample?.note ?? item.file)
+        .help(item.sample?.note ?? item.result?.summary.reason ?? item.file)
     }
     private var card: some View {
         let label = status
@@ -178,7 +179,8 @@ private struct GalleryCard: View {
                 } else if case let .filtering(movie?) = item.status {
                     MovieProgressBar(tracker: movie, compact: true).padding(10)
                 } else {
-                    Image(systemName: item.sample == nil ? "eye.slash" : (isMovieInput(item.url) ? "film" : "photo"))
+                    Image(systemName: item.sample == nil || item.sample?.protectedFrameLabels?.contains(true) == true
+                          ? "eye.slash" : (isMovieInput(item.url) ? "film" : "photo"))
                         .font(.title2).foregroundStyle(.tertiary)
                 }
             }.frame(height: 108).clipped()
@@ -192,6 +194,18 @@ private struct GalleryCard: View {
                         Text("Mismatch").foregroundStyle(.orange)
                     }
                 }.font(.caption.weight(.medium))
+                if let reference = item.sample?.personReference {
+                    Text("Expected " + reference)
+                        .font(.caption).foregroundStyle(.secondary)
+                    if let result = item.result, result.summary.settings.personDetails {
+                        let details = result.firstFrame?.personDetails ?? []
+                        if details.count == 1 {
+                            Text("Estimate " + details[0].ageGroup + " · " + details[0].presentation).font(.caption)
+                        } else {
+                            Text("Estimate unavailable").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 if case let .failed(reason) = item.status {
                     Text(reason).font(.caption).lineLimit(2).foregroundStyle(.secondary)
                 }

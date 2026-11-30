@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreImage
+import ImageIO
 
 private func checkVideo(_ condition: Bool, _ message: String) throws {
     if !condition { throw FilterError.message(message) }
@@ -69,6 +70,14 @@ private func thumbnailRGB(_ image: CIImage) -> [UInt8] {
     return values
 }
 
+private func confirmVisiblePaint(_ rgb: [UInt8], expected: String, name: String) throws {
+    var magenta = 0
+    for i in stride(from: 0, to: rgb.count, by: 4) {
+        if rgb[i] > 165 && rgb[i + 1] < 95 && rgb[i + 2] > 165 { magenta += 1 }
+    }
+    try checkVideo((magenta >= 5) == (expected == "Masked"), "Visible mask differs from trace for " + name)
+}
+
 private func inspectMovieOutput(_ result: ResultFile, sample: Sample, sourceLabels: [String],
                                 times: [CMTime], videoDuration: Double, audioDuration: Double?,
                                 clearReference: [UInt8]?) async throws {
@@ -103,10 +112,7 @@ private func inspectMovieOutput(_ result: ResultFile, sample: Sample, sourceLabe
                        abs(timestamp.seconds - written) < 0.0002, "Output PTS differs from the frame plan for " + sample.file)
         try checkVideo(trace.expected == label && trace.decision == label, "Wrong inspected frame label for " + sample.file)
         let rgb = thumbnailRGB(CIImage(cvPixelBuffer: pixels))
-        let painted = stride(from: 0, to: rgb.count, by: 4).filter { i in
-            rgb[i] > 165 && rgb[i + 1] < 95 && rgb[i + 2] > 165
-        }.count
-        try checkVideo(label == "Masked" ? painted >= 5 : painted < 5, "Visible mask differs from trace for " + sample.file)
+        try confirmVisiblePaint(rgb, expected: label, name: sample.file)
         if let reference = clearReference {
             var difference = 0
             for i in stride(from: 0, to: rgb.count, by: 4) {
@@ -120,8 +126,60 @@ private func inspectMovieOutput(_ result: ResultFile, sample: Sample, sourceLabe
     try checkVideo(count == times.count, "Exported frame count changed for " + sample.file)
 }
 
+private func verifyWebSamples(_ samples: [Sample], policy: Policy, directory: URL) async throws {
+    var settings = Settings()
+    settings.color = "ff00ff"
+    var results = [Summary]()
+    for sample in samples where sample.file.hasPrefix("web-") {
+        guard let labels = sample.expectedFrames else { throw FilterError.message("Missing web control labels for " + sample.file) }
+        let result = try await pipeline(sample.url, settings: settings, policy: policy, expected: sample.expected(settings.target))
+        try result.exportReport(to: directory.appendingPathComponent(sample.file + "-pixels.json"))
+        try checkVideo(result.summary.decision == sample.expected(settings.target) && result.summary.frames == labels.count &&
+                       result.summary.mismatchedFrames == [], "Web media scan failed for " + sample.file + " · " + result.summary.reason)
+        results.append(result.summary)
+        switch sample.file {
+        case "web-flower.mp4":
+            guard let output = result.output,
+                  try Data(contentsOf: output) == Data(contentsOf: sample.url) else {
+                throw FilterError.message("The clear filmed clip was re-encoded or lost its audio.")
+            }
+            let asset = AVURLAsset(url: output)
+            let audio = try await asset.loadTracks(withMediaType: .audio)
+            try checkVideo(audio.count == 1, "The filmed clip has no audio track.")
+        case "web-inline.gif", "web-loop.webp":
+            let gif = sample.file.hasSuffix(".gif")
+            let delays = gif ? [0.2, 0.4, 0.2] : [0.15, 0.44, 0.22]
+            guard let output = result.output, output.pathExtension == "apng",
+                  let src = CGImageSourceCreateWithURL(output as CFURL, nil),
+                  CGImageSourceGetCount(src) == labels.count, delays.count == labels.count else {
+                throw FilterError.message("Missing animation frames for " + sample.file)
+            }
+            let info = CGImageSourceCopyProperties(src, nil) as? [String: Any]
+            let png = info?[kCGImagePropertyPNGDictionary as String] as? [String: Any]
+            let loops = png?[kCGImagePropertyAPNGLoopCount as String] as? Int
+            try checkVideo(loops == (gif ? 0 : 2), "Animation loop count changed for " + sample.file)
+            for i in labels.indices {
+                guard let image = CGImageSourceCreateImageAtIndex(src, i, nil),
+                      let props = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [String: Any],
+                      let timing = props[kCGImagePropertyPNGDictionary as String] as? [String: Any],
+                      let delay = timing[kCGImagePropertyAPNGDelayTime as String] as? Double else {
+                    throw FilterError.message("Unreadable animation frame for " + sample.file)
+                }
+                try checkVideo(abs(delay - delays[i]) < 0.003, "Animation delay changed for " + sample.file)
+                try confirmVisiblePaint(thumbnailRGB(CIImage(cgImage: image)), expected: labels[i], name: sample.file)
+            }
+        default:
+            let times = labels.indices.map { CMTime(value: Int64($0), timescale: 4) }
+            try await inspectMovieOutput(result, sample: sample, sourceLabels: labels, times: times,
+                                         videoDuration: Double(labels.count) / 4, audioDuration: nil, clearReference: nil)
+        }
+    }
+    try pretty(results).write(to: directory.appendingPathComponent("web-media.json"), atomically: true, encoding: .utf8)
+}
+
 func verifyVideos(_ samples: [Sample], policy: Policy, into directory: URL) async throws {
     try verifyCadenceAndSettings()
+    try await verifyWebSamples(samples, policy: policy, directory: directory)
     let root = Bundle.main.resourceURL!.appendingPathComponent("Samples")
     // Compare moving pictures with an independently encoded all-rocket clip.
     // Both references then use the movie decoder's video color range and the
