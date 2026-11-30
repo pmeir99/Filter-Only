@@ -60,11 +60,12 @@ actor AnimationReader {
     private var completed = false
     private var reader: AnimationReader?
     private var task: Task<Void, Never>?
+    private let clock = ContinuousClock()
     private var remaining = Duration.zero
     private var deadline: ContinuousClock.Instant?
 
     func pause() {
-        if let deadline { remaining = max(.zero, ContinuousClock.now.duration(to: deadline)) }
+        if let deadline { remaining = max(.zero, clock.now.duration(to: deadline)) }
         deadline = nil
         task?.cancel()
         task = nil
@@ -98,13 +99,13 @@ actor AnimationReader {
                     image = first.image
                     remaining = .seconds(first.delay)
                 }
-                var due = ContinuousClock.now.advanced(by: remaining)
+                var due = clock.now.advanced(by: remaining)
                 while true {
                     try Task.checkCancellation()
                     deadline = due
                     let wrap = index + 1 == stream.count
                     if wrap && stream.passes > 0 && pass >= stream.passes {
-                        try await ContinuousClock().sleep(until: due)
+                        try await clock.sleep(until: due)
                         try Task.checkCancellation()
                         completed = true
                         playing = false
@@ -115,12 +116,12 @@ actor AnimationReader {
                     let next = wrap ? 0 : index + 1
                     // Decode one frame ahead; storage is independent of animation length.
                     let frame = try await stream.frame(next)
-                    try await ContinuousClock().sleep(until: due)
+                    try await clock.sleep(until: due)
                     try Task.checkCancellation()
                     if wrap, stream.passes > 0 { pass += 1 }
                     index = next
                     image = frame.image
-                    due = max(due, ContinuousClock.now).advanced(by: .seconds(frame.delay))
+                    due = due.advanced(by: .seconds(frame.delay))
                 }
             } catch {
                 if Task.isCancelled { return }
