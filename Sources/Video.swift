@@ -35,10 +35,10 @@ private final class MovieWriter {
         guard writer.startWriting() else { throw writer.error ?? ScanFailure.unsupported }
         writer.startSession(atSourceTime:.zero)
     }
-    func append(_ image: CIImage, at t: CMTime) throws {
+    func append(_ image: CIImage, at t: CMTime, job: Job) throws {
         let deadline = clockMS()+30_000
         while !input.isReadyForMoreMediaData {
-            try Task.checkCancellation()
+            try job.checkCancellation()
             guard writer.status == .writing, clockMS()<deadline else { throw writer.error ?? FilterError.message("Video encoder stalled.") }
             Thread.sleep(forTimeInterval:0.002)
         }
@@ -65,18 +65,18 @@ struct VideoRateProbe {
 }
 
 private func needsVideoCap(_ asset: AVAsset, _ track: AVAssetTrack, range: CMTimeRange,
-                           nominalFPS: Double?, progress: MovieProgress?) throws -> Bool {
+                           nominalFPS: Double?, job: Job) throws -> Bool {
     if let rate = nominalFPS, rate > 30 { return true }
     var probe = VideoRateProbe()
     func inspect(_ time: CMTime) throws -> Bool {
-        progress?.timeline(.cadence, at: (time - range.start).seconds, duration: range.duration.seconds)
+        job.movieProgress?.timeline(.cadence, at: (time - range.start).seconds, duration: range.duration.seconds)
         return try probe.exceeds30(at: time)
     }
     // Sample tables expose presentation order even for codecs with B-frames.
     // Only formats without a timing cursor need a separate decode to find a burst.
     if let cursor = track.makeSampleCursor(presentationTimeStamp: range.start) {
         repeat {
-            try Task.checkCancellation()
+            try job.checkCancellation()
             let time = cursor.presentationTimeStamp
             if time >= range.end { break }
             if time >= range.start, try inspect(time) { return true }
@@ -85,7 +85,7 @@ private func needsVideoCap(_ asset: AVAsset, _ track: AVAssetTrack, range: CMTim
         let reader = try MovieReader(asset, track)
         defer { reader.reader.cancelReading() }
         while let sample = try reader.next() {
-            try Task.checkCancellation()
+            try job.checkCancellation()
             if try inspect(CMSampleBufferGetPresentationTimeStamp(sample)) { return true }
         }
     }
@@ -100,23 +100,11 @@ func videoTick(start: CMTime, end: CMTime, origin: CMTime) -> CMTime? {
     return tick < end ? tick : nil
 }
 
-func movie(_ url: URL, job: Job, originalFile: URL? = nil) async throws -> URL {
-    let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-    let videos = try await asset.loadTracks(withMediaType: .video)
-    guard videos.count == 1 else { throw FilterError.message("A single decodable video track is required. Found \(videos.count).") }
-    let track = videos[0], transform = try await track.load(.preferredTransform)
-    let range = try await track.load(.timeRange)
-    guard range.isValid, range.start.isNumeric, range.duration.isNumeric, range.duration > .zero else {
-        throw FilterError.message("The movie has no readable video duration.")
-    }
-    let nominal = Double((try? await track.load(.nominalFrameRate)) ?? 0)
-    let sourceScale = max(1, try await track.load(.naturalTimeScale))
-    let timeScale = sourceScale % 30 == 0 || sourceScale > Int32.max / 30 ? sourceScale : sourceScale * 30
-    let nominalFPS = nominal.isFinite && nominal > 0 ? nominal : nil
-    job.summary.video = VideoMetrics(nominalFPS: nominalFPS, durationSeconds: range.duration.seconds)
+private func filterFrames(_ asset: AVAsset, track: AVAssetTrack, range: CMTimeRange, transform: CGAffineTransform,
+                          timeScale: CMTimeScale, nominalFPS: Double?, output: URL, job: Job) throws -> MovieWriter? {
     let progress = job.movieProgress
     let capped = try job.time("Read video cadence") {
-        try job.summary.settings.fastVideoFiltration && needsVideoCap(asset, track, range: range, nominalFPS: nominalFPS, progress: progress)
+        try job.summary.settings.fastVideoFiltration && needsVideoCap(asset, track, range: range, nominalFPS: nominalFPS, job: job)
     }
     job.summary.video?.limitedTo30FPS = capped
     let linear = CGAffineTransform(a:transform.a,b:-transform.b,c:-transform.c,d:transform.d,tx:0,ty:0)
@@ -127,10 +115,10 @@ func movie(_ url: URL, job: Job, originalFile: URL? = nil) async throws -> URL {
         return img.transformed(by:CGAffineTransform(translationX:-img.extent.minX,y:-img.extent.minY))
     }
     let reader = try MovieReader(asset, track)
-    let silent = job.folder.appendingPathComponent("video.mov")
     var encoder: MovieWriter?
+    var completed = false
     defer {
-        if encoder?.writer.status == .writing { encoder?.writer.cancelWriting() }
+        if !completed && encoder?.writer.status == .writing { encoder?.writer.cancelWriting() }
         reader.reader.cancelReading()
     }
     func readFrame() throws -> CMSampleBuffer? {
@@ -145,7 +133,7 @@ func movie(_ url: URL, job: Job, originalFile: URL? = nil) async throws -> URL {
     let origin = pending.map(CMSampleBufferGetPresentationTimeStamp) ?? range.start
     var sourceIndex = 0
     while let sample = pending {
-        try Task.checkCancellation()
+        try job.checkCancellation()
         pending = try readFrame()
         sourceIndex += 1
         job.summary.video?.sourceFrames = sourceIndex
@@ -165,7 +153,7 @@ func movie(_ url: URL, job: Job, originalFile: URL? = nil) async throws -> URL {
             let painted = try job.frame(thumb, size: original.extent.size, time: start.seconds,
                                         sourceFrame: sourceIndex, outputTime: time.seconds) { original }
             if encoder == nil && (capped || painted != nil) {
-                let writer = try MovieWriter(url: silent, size: original.extent.size, timeScale: timeScale)
+                let writer = try MovieWriter(url: output, size: original.extent.size, timeScale: timeScale)
                 encoder = writer
                 // A capped job opens its writer on the first frame. The only
                 // possible replay is an uncapped prefix already inspected as clear.
@@ -175,10 +163,10 @@ func movie(_ url: URL, job: Job, originalFile: URL? = nil) async throws -> URL {
                     try job.time("Replay clear video prefix") {
                         progress?.replay(0, total: sourceIndex - 1)
                         for index in 1..<sourceIndex {
-                            try Task.checkCancellation()
+                            try job.checkCancellation()
                             try autoreleasepool {
                                 guard let prior = try replay.next() else { throw ScanFailure.unsupported }
-                                try writer.append(raster(prior), at: CMSampleBufferGetPresentationTimeStamp(prior))
+                                try writer.append(raster(prior), at: CMSampleBufferGetPresentationTimeStamp(prior), job: job)
                             }
                             job.summary.video?.clearFramesReplayed += 1
                             progress?.replay(index, total: sourceIndex - 1)
@@ -186,12 +174,38 @@ func movie(_ url: URL, job: Job, originalFile: URL? = nil) async throws -> URL {
                     }
                 }
             }
-            if let encoder { try job.time("Encode video") { try encoder.append(painted ?? original, at: time) } }
+            if let encoder { try job.time("Encode video") { try encoder.append(painted ?? original, at: time, job: job) } }
         }
         filtered(through: end)
     }
     guard job.summary.frames > 0 else { throw FilterError.message("Video track contained no readable frames.") }
-    guard let encoder else { return originalFile ?? url }
+    completed = true
+    return encoder
+}
+
+func movie(_ url: URL, job: Job, originalFile: URL? = nil) async throws -> URL {
+    let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+    let videos = try await asset.loadTracks(withMediaType: .video)
+    guard videos.count == 1 else { throw FilterError.message("A single decodable video track is required. Found \(videos.count).") }
+    let track = videos[0], transform = try await track.load(.preferredTransform)
+    let range = try await track.load(.timeRange)
+    guard range.isValid, range.start.isNumeric, range.duration.isNumeric, range.duration > .zero else {
+        throw FilterError.message("The movie has no readable video duration.")
+    }
+    let nominal = Double((try? await track.load(.nominalFrameRate)) ?? 0)
+    let sourceScale = max(1, try await track.load(.naturalTimeScale))
+    let timeScale = sourceScale % 30 == 0 || sourceScale > Int32.max / 30 ? sourceScale : sourceScale * 30
+    let nominalFPS = nominal.isFinite && nominal > 0 ? nominal : nil
+    job.summary.video = VideoMetrics(nominalFPS: nominalFPS, durationSeconds: range.duration.seconds)
+    let silent = job.folder.appendingPathComponent("video.mov")
+    let scanned = try await job.onMediaQueue {
+        try filterFrames(asset, track: track, range: range, transform: transform, timeScale: timeScale,
+                         nominalFPS: nominalFPS, output: silent, job: job)
+    }
+    guard let encoder = scanned else { return originalFile ?? url }
+    defer { if encoder.writer.status == .writing { encoder.writer.cancelWriting() } }
+    try Task.checkCancellation()
+    let progress = job.movieProgress
     progress?.stage(.encoding)
     encoder.writer.endSession(atSourceTime: range.end)
     encoder.input.markAsFinished()

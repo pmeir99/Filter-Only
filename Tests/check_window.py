@@ -21,4 +21,8 @@ while process.poll() is None:
             process.wait()
         raise SystemExit(f"Window verification stalled during {stage}")
     time.sleep(1)
-raise SystemExit(process.returncode)
+if process.returncode:
+    raise SystemExit(process.returncode)
+for name in (destination.name, "gallery.json", "sample-gallery.png", "movie-progress.png"):
+    if not destination.with_name(name).is_file():
+        raise SystemExit(f"Window verification did not produce {name}")
