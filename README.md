@@ -21,7 +21,7 @@ Filter Only is a native macOS workbench for filtering photos, animations, docume
 
 Choose **Check for app updates** in the application menu or **Filter settings → Check app version**. The installed app downloads the tested release, checks the published size and SHA-256, verifies the GitHub Actions signing identity against a bundled trust root, validates the macOS signature and app version, and swaps the app on the same volume. A failed launch restores the previous version. The first installation is manual.
 
-Choose **Refresh configuration** to fetch the small declarative [filter configuration](Configuration/filter.json) on its own. Optionally check at launch. Higher revisions within supported bounds are saved atomically for subsequent scans. The current scan keeps its original settings. An offline launch uses the last valid configuration or the bundled default. Threshold changes require only a configuration revision. Changes to Swift, model weights and codecs ship through a verified app release.
+Choose **Refresh configuration** to fetch the small declarative [filter configuration](Configuration/filter.json) on its own. Optionally check at launch. Higher revisions within supported bounds are saved atomically for subsequent scans. The current scan keeps its original settings. An offline launch uses the last valid configuration or the bundled default. Threshold changes require only a configuration revision. Changes to Swift, model weights and codecs ship through a verified app release. [Update behavior and binary-delta options](docs/updates.md)
 
 ## Build and verify
 
