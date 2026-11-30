@@ -11,7 +11,7 @@ This reference is generated from the build and configuration files.
 | GIF, APNG and timed multi-frame images | Inspect each frame. Masked animations are exported as APNG with frame delays and loop metadata. |
 | Multi-page TIFF, ICO and other image collections | Inspect each representation. Export masked collections as multi-image TIFF. |
 | PDF | Inspect every rendered static page. Masked PDFs flatten all pages at 144 dpi. Encrypted, annotated or interactive documents may require a flattened input. |
-| MOV, MP4, M4V and other AVFoundation-decodable movies | Read every video sample in presentation order. Masked movies use H.264 MOV and retain readable audio tracks and timing. |
+| MOV, MP4, M4V and other AVFoundation-decodable movies | Inspect every displayed source frame by default. Fast video filtration caps high-rate movies at 30 fps before inference. Masked and rate-converted copies use H.264 MOV with compatible audio on the source timeline. |
 | Audio-only and unsupported streams | Report an explicit unsupported result. No filtered output is offered. |
 | WebM, MKV, AVI, WMV, MPEG-TS, FLV, Ogg video and MXF | The bundled network-disabled FFmpeg 9.1 decoder handles common VP8/VP9, H.264, HEVC, MPEG, WMV and other supported tracks. A temporary ProRes/PCM movie feeds the same frame pipeline. |
 | QOI, EXR, HDR, PCX, DPX, PFM and Netpbm stills | Decode locally to a working RGBA image. A clear result retains the original file and a masked result exports as PNG. |

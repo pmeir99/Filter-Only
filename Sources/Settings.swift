@@ -72,6 +72,22 @@ struct Settings: Codable, Equatable {
     var shape = Shape.silhouette
     var strength = 0.35, pixelSize = 0.35, margin = 0.0
     var color = "222222"
+    var fastVideoFiltration = false
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        profile = try values.decode(Profile.self, forKey: .profile)
+        target = try values.decode(Target.self, forKey: .target)
+        style = try values.decode(Style.self, forKey: .style)
+        shape = try values.decode(Shape.self, forKey: .shape)
+        strength = try values.decode(Double.self, forKey: .strength)
+        pixelSize = try values.decode(Double.self, forKey: .pixelSize)
+        margin = try values.decode(Double.self, forKey: .margin)
+        color = try values.decode(String.self, forKey: .color)
+        fastVideoFiltration = try values.decodeIfPresent(Bool.self, forKey: .fastVideoFiltration) ?? false
+    }
     var environment: [String: String] {
         ["FILTER_STYLE":style.rawValue, "FILTER_SHAPE":shape.rawValue, "FILTER_STRENGTH":String(strength),
          "FILTER_PIXEL_SIZE":String(pixelSize), "FILTER_MARGIN":String(margin), "FILTER_COLOR":color]

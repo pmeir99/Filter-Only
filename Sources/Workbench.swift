@@ -65,17 +65,28 @@ import UniformTypeIdentifiers
         results.append(result); selected = result.id
     }
     func run(_ list: [(URL,String?)]) {
+        scan(list.map { (url: $0.0, expected: $0.1, settings: settings) })
+    }
+    func compareVideo(_ result: ResultFile) {
+        var source = settings
+        source.fastVideoFiltration = false
+        var fast = source
+        fast.fastVideoFiltration = true
+        let sample = result.summary.expected == nil ? nil : (try? Sample.all())?.first { $0.file == result.summary.file }
+        let expected = sample?.expected(settings.target)
+        scan([(result.input, expected, source), (result.input, expected, fast)])
+    }
+    private func scan(_ list: [(url: URL, expected: String?, settings: Settings)]) {
         guard !busy, !list.isEmpty else { return }
-        let chosen = settings
-        busy = true; progress = "Preparing images…"
+        busy = true; progress = "Preparing files…"
         task = Task {
             defer { busy = false; progress = ""; task = nil }
             do {
                 let policy = try Policy.current()
                 for (i,item) in list.enumerated() {
                     try Task.checkCancellation()
-                    progress = "\(i+1) of \(list.count) · \(item.0.lastPathComponent)"
-                    add(try await pipeline(item.0,settings:chosen,policy:policy,expected:item.1,warmup:warmup))
+                    progress = "\(i+1) of \(list.count) · \(item.url.lastPathComponent)"
+                    add(try await pipeline(item.url,settings:item.settings,policy:policy,expected:item.expected,warmup:warmup))
                 }
             } catch is CancellationError {} catch { message = error.localizedDescription }
         }
@@ -157,6 +168,10 @@ struct Studio: View {
                 ForEach(model.results) { result in
                     VStack(alignment:.leading,spacing:4) {
                         Text(result.summary.file).lineLimit(1)
+                        if result.summary.video != nil {
+                            Text(result.summary.settings.fastVideoFiltration ? "Fast video" : "Full frame rate")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                         HStack { Text(result.summary.decision); Spacer(); Text(elapsed(result.summary.totalMS)).monospacedDigit() }
                             .font(.caption).foregroundStyle(.secondary)
                     }.tag(result.id).padding(.vertical,3)
@@ -233,25 +248,33 @@ struct Inspector: View {
                 Text(result.summary.decision).font(.title2.bold()).foregroundStyle(result.summary.decision == "Failed" ? Color.orange : Color.primary)
                 Text(result.summary.reason).font(.callout).textSelection(.enabled)
                 if let expected = result.summary.expected { Text("Expected \(expected) · " + (expected == result.summary.decision ? "Match" : "Mismatch")).font(.callout.bold()) }
-                if let misses = result.summary.mismatchedFrames, let labels = result.summary.expectedFrames {
-                    Text("Frame labels: \(labels.count-misses.count)/\(labels.count) matched").font(.caption)
+                if let misses = result.summary.mismatchedFrames {
+                    Text("\(result.summary.frames-misses.count) of \(result.summary.frames) inspected frame labels matched").font(.caption)
                 }
                 Divider()
                 LabeledContent("Total",value:elapsed(result.summary.totalMS)).font(.headline)
                 LabeledContent("Format",value:result.summary.inputType)
-                LabeledContent("Frames / pages",value:"\(result.summary.frames)")
-                LabeledContent("Configuration",value:"r\(result.summary.policy.revision)")
+                if let video = result.summary.video {
+                    LabeledContent("Video frames", value: "\(result.summary.frames) of \(video.sourceFrames) inspected")
+                    LabeledContent("Frame rate", value: video.limitedTo30FPS ? "30 fps cap" : "Source timing")
+                    if video.droppedFrames > 0 { LabeledContent("Dropped before analysis", value: "\(video.droppedFrames)") }
+                } else { LabeledContent("Frames / pages",value:"\(result.summary.frames)") }
                 if let f = result.firstFrame { Text("Preview · Frame \(f.index) · \(f.width) × \(f.height)").font(.caption).foregroundStyle(.secondary) }
-                if !result.summary.models.isEmpty { Divider(); Text("Model time").font(.headline)
+                if !result.summary.models.isEmpty { DisclosureGroup("Model timings") {
                     ForEach(result.summary.models.keys.sorted(),id:\.self) { key in
                         LabeledContent(key,value:elapsed(result.summary.models[key] ?? 0)).font(.caption)
                     }
-                }
+                } }
                 if !result.summary.stages.isEmpty { DisclosureGroup("File stages") {
+                    LabeledContent("Configuration",value:"r\(result.summary.policy.revision)").font(.caption)
                     ForEach(result.summary.stages.indices,id:\.self) { i in LabeledContent(result.summary.stages[i].stage,value:elapsed(result.summary.stages[i].ms)).font(.caption) }
                 } }
                 Button("Inspect frame trace…") { showTrace = true }.disabled(result.summary.frames == 0)
                 Button("Run again with current settings") { model.rescan(result) }.disabled(model.busy)
+                if result.summary.video != nil {
+                    Button("Compare full rate and fast") { model.compareVideo(result) }.disabled(model.busy)
+                        .help("Run the same movie twice with your current filter settings. Both results appear in the sidebar.")
+                }
                 Button("Save filtered copy…") { model.export(result,report:false) }.disabled(result.output == nil)
                 Button("Export full JSON report…") { model.export(result,report:true) }
             }.padding(16).frame(maxWidth:.infinity,alignment:.leading)
@@ -261,10 +284,17 @@ struct Inspector: View {
 }
 struct Preferences: View {
     @ObservedObject var model: Workbench; @Environment(\.dismiss) var dismiss
+    private enum Pane: String, CaseIterable { case filters = "Filters", video = "Video Filters (Beta)", updates = "Updates" }
+    @State private var pane = Pane.filters
     var body: some View {
         VStack(alignment:.leading) {
             Text("Filter settings").font(.title2.bold()).padding([.horizontal,.top])
+            Picker("Settings section", selection: $pane) {
+                ForEach(Pane.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden().padding(.horizontal)
             Form {
+                switch pane {
+                case .filters:
                 Section("Recognition") {
                     Picker("Target",selection:$model.settings.target) { ForEach(Target.allCases,id:\.self) { Text($0.rawValue) } }
                     Picker("People model",selection:$model.settings.profile) { ForEach(Profile.allCases,id:\.self) { Text($0.rawValue) } }.disabled(model.settings.target == .skin)
@@ -283,9 +313,18 @@ struct Preferences: View {
                     else { Slider(value:$model.settings.pixelSize,in:0.05...1) { Text("Block size") } }
                     Slider(value:$model.settings.margin,in:0...0.2) { Text("Extra margin · \(Int(model.settings.margin*100))%") }
                 }
+                case .video:
+                    Section {
+                        Toggle("Fast video filtration", isOn: $model.settings.fastVideoFiltration)
+                            .accessibilityIdentifier("fastVideoFiltration")
+                        Text("Limit high-frame-rate movies to 30 fps before analysis and export. Every frame you see in the result is inspected.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                case .updates:
                 Section("GitHub updates") {
                     Toggle("Check configuration at launch",isOn:$model.autoConfig)
                     HStack { Button("Refresh configuration") { dismiss(); model.checkConfig() }; Button("Check app version…") { dismiss(); model.checkApp() }.disabled(model.updating || model.busy) }
+                }
                 }
             }.formStyle(.grouped)
             HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }.padding([.horizontal,.bottom])

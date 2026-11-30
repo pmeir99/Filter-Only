@@ -20,6 +20,17 @@ struct FrameRecord: Codable {
     let stages, models: [Measurement]
     let findings: [Finding]
     var expected: String? = nil
+    var sourceFrame: Int?
+    var outputTimestampSeconds: Double?
+}
+
+struct VideoMetrics: Codable {
+    let nominalFPS: Double?
+    let durationSeconds: Double
+    var limitedTo30FPS = false
+    var sourceFrames = 0
+    var droppedFrames = 0
+    var clearFramesReplayed = 0
 }
 
 final class ScanTimings {
@@ -54,6 +65,7 @@ struct Summary: Codable {
     var compute = "Core ML .all; Vision uses system scheduling"
     var inputType = "", outputType = "", decision = "Failed", reason = ""
     var frames = 0, maskedFrames = 0
+    var video: VideoMetrics?
     var stages = [Measurement](), models = [String: Double]()
     var totalMS = 0.0
     var expected: String?

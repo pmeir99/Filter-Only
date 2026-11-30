@@ -17,7 +17,7 @@ enum ExtraMedia {
         if !video { args += ["-f","image2","-pattern_type","none"] }
         args += ["-i",input.path,"-map_metadata","-1","-map_chapters","-1"]
         if video {
-            args += ["-map","0:V","-map","0:a?","-fps_mode","passthrough","-c:v","prores_ks","-profile:v","4",
+            args += ["-map","0:V","-map","0:a?","-fps_mode","passthrough","-enc_time_base:v","demux","-c:v","prores_ks","-profile:v","4",
                      "-pix_fmt","yuva444p10le","-c:a","pcm_s16le","-f","mov"]
         } else {
             args += ["-map","0:v:0","-frames:v","1","-c:v","png","-pix_fmt","rgba","-update","1","-f","image2"]
