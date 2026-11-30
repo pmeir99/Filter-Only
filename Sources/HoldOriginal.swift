@@ -12,7 +12,7 @@ final class HoldOriginalButton: NSButton {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        title = "Hold to show original"
+        title = "Show original"
         image = NSImage(systemSymbolName: "eye", accessibilityDescription: nil)
         imagePosition = .imageLeading
         bezelStyle = .rounded

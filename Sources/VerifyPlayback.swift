@@ -12,10 +12,10 @@ func verifyInlinePlayback(_ samples: [Sample], policy: Policy, directory: URL) a
         throw FilterError.message("Inline playback selected a different file from the filtered MOV.")
     }
     // Exercise AVPlayer's actual presentation clock and the controller's teardown.
-    func play(_ result: ResultFile) async throws {
+    func play(_ result: ResultFile, version: MovieVersion = .filtered) async throws {
         let state = InlinePlayback()
         defer { state.stop() }
-        state.start(result)
+        state.start(result, version: version)
         let deadline = ProcessInfo.processInfo.systemUptime + 20
         while ProcessInfo.processInfo.systemUptime < deadline {
             if let issue = state.issue { throw FilterError.message("Inline playback: " + issue) }
@@ -31,6 +31,20 @@ func verifyInlinePlayback(_ samples: [Sample], policy: Policy, directory: URL) a
         throw FilterError.message("Inline movie clock did not advance.")
     }
     try await play(native)
+    guard let study = samples.first(where: { $0.file == "study-cuts.mp4" }) else { throw ScanFailure.unsupported }
+    let protected = try await pipeline(study.url, settings: Settings(), policy: policy)
+    let original = try await PlaybackSource.prepare(protected, version: .original)
+    guard (protected.summary.fullyBlockedFrames ?? 0) > 0, original.asset.url == protected.input,
+          protected.output != protected.input else {
+        throw FilterError.message("A blocked movie did not keep its original and filtered sources independent.")
+    }
+    try await play(protected, version: .original)
+    let convertedOriginal = try await PlaybackSource.prepare(protected, version: .original, convert: true)
+    let convertedFiltered = try await PlaybackSource.prepare(protected, convert: true)
+    guard convertedOriginal.asset.url != convertedFiltered.asset.url,
+          (try await PlaybackSource.prepare(protected)).asset.url == convertedFiltered.asset.url else {
+        throw FilterError.message("Original playback contaminated the filtered playback cache.")
+    }
     let fixture = mixed.url.deletingLastPathComponent().appendingPathComponent("timing/clear-audio.webm")
     let clear = try await pipeline(fixture, settings: Settings(), policy: policy)
     guard clear.summary.decision == "Clear", clear.output == clear.input else { throw FilterError.message("Expected a clear WebM for local playback.") }

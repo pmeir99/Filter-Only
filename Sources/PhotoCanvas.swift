@@ -6,6 +6,9 @@ struct PhotoCanvas: View {
     @ObservedObject var model: Workbench
     @State private var showingOriginal = false
 
+    @Environment(\.controlActiveState) private var windowState
+    private var isMovie: Bool { isMovieInput(result.input) }
+
     private var allowsOriginal: Bool {
         result.output != nil && result.originalPreview != nil && result.firstFrame?.adult?.blocksFrame != true
     }
@@ -19,7 +22,9 @@ struct PhotoCanvas: View {
                 if hasNeighbours { stepButton(1) }
             }
             Group {
-                if showingOriginal && allowsOriginal {
+                if isMovie && showingOriginal {
+                    InlineMovie(result: result, version: .original) { Color.black }
+                } else if showingOriginal && allowsOriginal {
                     poster(url: result.originalPreview, original: true)
                 } else if result.output != nil, result.summary.video != nil {
                     InlineMovie(result: result) { poster(url: result.preview, original: false) }
@@ -30,12 +35,18 @@ struct PhotoCanvas: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             HStack {
-                if allowsOriginal { HoldOriginal(showing: $showingOriginal).fixedSize() }
+                if isMovie {
+                    Button(showingOriginal ? "Show filtered" : "Show original") { showingOriginal.toggle() }
+                        .accessibilityIdentifier("toggleOriginalMovie")
+                } else if allowsOriginal { HoldOriginal(showing: $showingOriginal).fixedSize() }
                 if let output = result.output, result.summary.video != nil || result.summary.frames > 1 {
                     Button("Open filtered file") { NSWorkspace.shared.open(output) }
                 }
             }
         }.padding(20)
+        .onChange(of: windowState) { _, state in
+            if state == .inactive { showingOriginal = false }
+        }
         .onDisappear { showingOriginal = false }
     }
 

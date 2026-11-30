@@ -43,3 +43,8 @@ The highest working raster limit is 80 megapixels per frame. Static SVGs are ras
 The video guide describes frame selection, model input buffer reuse, per-frame evidence, release comparisons and candidate accuracy experiments. [Video filtration and tuning](video.md)
 
 The gallery processes up to four files concurrently. Image and PDF scans, movie frame loops and synchronous Vision calls run on a dispatch queue per file. This lets the Swift tasks suspend while Vision schedules its own work. Each gallery worker runs its selected detectors in sequence. Different files can use different models at the same time, and each shared model handles one synchronous prediction at a time. Single-file runs can overlap their people and skin detectors. Profile comparisons process their inputs sequentially to keep measurements comparable.
+
+
+## Comparing workflows on an import
+
+Each workflow runs the same pipeline on the selected file’s input snapshot. The batch shares a policy revision and runs sequentially. Elapsed time includes input copying, model preparation encountered during the run, inference, rendering and encoding. Model caches can benefit later workflows. A single run measures the observed time on that Mac. The two coverage charts divide frame counts by the number inspected in each workflow, which can differ when fast video filtration is enabled. A failed scan has no coverage percentage.

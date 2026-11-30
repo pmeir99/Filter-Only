@@ -16,6 +16,7 @@ import UniformTypeIdentifiers
     @Published var release: GitRelease?
     @Published var updating = false
     @Published var bench = [BenchRow]()
+    @Published var comparisons = [UUID: WorkflowComparison]()
     @Published var autoConfig = UserDefaults.standard.bool(forKey:"filter.autoConfig") {
         didSet { UserDefaults.standard.set(autoConfig,forKey:"filter.autoConfig") }
     }
@@ -238,10 +239,7 @@ struct Studio: View {
                 if model.selected == model.galleryID {
                     SampleGallery(model: model)
                 } else if let result = model.current {
-                    HSplitView {
-                        PhotoCanvas(result: result, model: model).id(result.id)
-                        Inspector(result:result,model:model).frame(minWidth:250,idealWidth:290,maxWidth:380)
-                    }
+                    ResultWorkspace(source: result, model: model).id(result.id)
                 } else if model.busy {
                     ProgressView(model.progress).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -379,59 +377,9 @@ struct Preferences: View {
             Form {
                 switch pane {
                 case .filters:
-                Section("Recognition") {
-                    Toggle("NSFW Block", isOn: $model.settings.nsfwBlock)
-                        .help("Cover a flagged image or video frame with solid black.")
-                    Picker("Mask coverage", selection: $model.settings.skinOnly) {
-                        Text("Skin only").tag(true)
-                        Text("Entire person").tag(false)
-                    }.pickerStyle(.segmented)
-                    if !model.settings.skinOnly {
-                        Toggle("Also mask isolated skin", isOn: Binding(
-                            get: { model.settings.includeIsolatedSkin },
-                            set: { model.settings.target = $0 ? .both : .people }))
-                        Picker("People model",selection:$model.settings.profile) {
-                            ForEach([Profile.fast, .detail], id: \.self) { Text($0.rawValue).tag($0) }
-                            Section("Higher quality") {
-                                ForEach([Profile.medium, .large, .extraLarge], id: \.self) { Text($0.rawValue).tag($0) }
-                            }
-                            Section("Other people detectors") {
-                                ForEach([Profile.vision, .reference], id: \.self) { Text($0.rawValue).tag($0) }
-                            }
-                        }.pickerStyle(.menu).help("Larger YOLO26 models use more memory and processing time.")
-                    }
-                }
-                Section("Person details (Beta)") {
-                    Toggle("Estimate age group and appearance", isOn: $model.settings.personDetails)
-                        .accessibilityIdentifier("personDetails")
-                    Text("Shows child/adult and male/female appearance estimates for detected people. Either estimate can be Unknown. Masking uses your usual settings.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-                Section("Mask") {
-                    Picker("Treatment",selection:$model.settings.style) { ForEach(Style.allCases,id:\.self) { Text($0.rawValue) } }
-                    if !model.settings.skinOnly {
-                        Picker("Geometry",selection:$model.settings.shape) { ForEach(Shape.allCases,id:\.self) { Text($0.rawValue) } }
-                    }
-                    if model.settings.style == .solid {
-                        ColorPicker("Paint color",selection:Binding(get:{
-                            let hex = UInt32(model.settings.color,radix:16) ?? 0x222222
-                            return Color(red:Double(hex>>16&255)/255,green:Double(hex>>8&255)/255,blue:Double(hex&255)/255)
-                        },set:{ color in
-                            if let c = NSColor(color).usingColorSpace(.sRGB) { model.settings.color = String(format:"%02x%02x%02x",Int((c.redComponent*255).rounded()),Int((c.greenComponent*255).rounded()),Int((c.blueComponent*255).rounded())) }
-                        }),supportsOpacity:false)
-                    } else if model.settings.style == .blur { Slider(value:$model.settings.strength,in:0.05...1) { Text("Blur strength") } }
-                    else { Slider(value:$model.settings.pixelSize,in:0.05...1) { Text("Block size") } }
-                    if !model.settings.skinOnly {
-                        Slider(value:$model.settings.margin,in:0...0.2) { Text("Extra margin · \(Int(model.settings.margin*100))%") }
-                    }
-                }
+                    FilterControls(settings: $model.settings)
                 case .video:
-                    Section {
-                        Toggle("Fast video filtration", isOn: $model.settings.fastVideoFiltration)
-                            .accessibilityIdentifier("fastVideoFiltration")
-                        Text("Limit high-frame-rate movies to 30 fps before analysis and export. Every frame you see in the result is inspected.")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
+                    VideoControls(settings: $model.settings)
                 case .updates:
                 Section("GitHub updates") {
                     Toggle("Check configuration at launch",isOn:$model.autoConfig)
@@ -441,6 +389,69 @@ struct Preferences: View {
             }.formStyle(.grouped)
             HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }.padding([.horizontal,.bottom])
         }.frame(width:520,height:550).onDisappear { model.prepare() }
+    }
+}
+struct FilterControls: View {
+    @Binding var settings: Settings
+    var body: some View {
+        Section("Recognition") {
+            Toggle("NSFW Block", isOn: $settings.nsfwBlock)
+                .help("Cover a flagged image or video frame with solid black.")
+            Picker("Mask coverage", selection: $settings.skinOnly) {
+                Text("Skin only").tag(true)
+                Text("Entire person").tag(false)
+            }.pickerStyle(.segmented)
+            if !settings.skinOnly {
+                Toggle("Also mask isolated skin", isOn: Binding(
+                    get: { settings.includeIsolatedSkin },
+                    set: { settings.target = $0 ? .both : .people }))
+                Picker("People model",selection:$settings.profile) {
+                    ForEach([Profile.fast, .detail], id: \.self) { Text($0.rawValue).tag($0) }
+                    Section("Higher quality") {
+                        ForEach([Profile.medium, .large, .extraLarge], id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    Section("Other people detectors") {
+                        ForEach([Profile.vision, .reference], id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                }.pickerStyle(.menu).help("Larger YOLO26 models use more memory and processing time.")
+            }
+        }
+        Section("Person details (Beta)") {
+            Toggle("Estimate age group and appearance", isOn: $settings.personDetails)
+                .accessibilityIdentifier("personDetails")
+            Text("Shows child/adult and male/female appearance estimates for detected people. Either estimate can be Unknown. Masking uses your usual settings.")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        Section("Mask") {
+            Picker("Treatment",selection:$settings.style) { ForEach(Style.allCases,id:\.self) { Text($0.rawValue) } }
+            if !settings.skinOnly {
+                Picker("Geometry",selection:$settings.shape) { ForEach(Shape.allCases,id:\.self) { Text($0.rawValue) } }
+            }
+            if settings.style == .solid {
+                ColorPicker("Paint color",selection:Binding(get:{
+                    let hex = UInt32(settings.color,radix:16) ?? 0x222222
+                    return Color(red:Double(hex>>16&255)/255,green:Double(hex>>8&255)/255,blue:Double(hex&255)/255)
+                },set:{ color in
+                    if let c = NSColor(color).usingColorSpace(.sRGB) { settings.color = String(format:"%02x%02x%02x",Int((c.redComponent*255).rounded()),Int((c.greenComponent*255).rounded()),Int((c.blueComponent*255).rounded())) }
+                }),supportsOpacity:false)
+            } else if settings.style == .blur { Slider(value:$settings.strength,in:0.05...1) { Text("Blur strength") } }
+            else { Slider(value:$settings.pixelSize,in:0.05...1) { Text("Block size") } }
+            if !settings.skinOnly {
+                Slider(value:$settings.margin,in:0...0.2) { Text("Extra margin · \(Int(settings.margin*100))%") }
+            }
+        }
+    }
+}
+
+struct VideoControls: View {
+    @Binding var settings: Settings
+    var body: some View {
+        Section {
+            Toggle("Fast video filtration", isOn: $settings.fastVideoFiltration)
+                .accessibilityIdentifier("fastVideoFiltration")
+            Text("Limit high-frame-rate movies to 30 fps before analysis and export. Every frame you see in the result is inspected.")
+                .font(.callout).foregroundStyle(.secondary)
+        }
     }
 }
 struct Comparison: View {

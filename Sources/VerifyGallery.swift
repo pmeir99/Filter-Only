@@ -1,4 +1,5 @@
 import AppKit
+import AVKit
 import SwiftUI
 
 extension Workbench {
@@ -153,6 +154,24 @@ extension Workbench {
         try screenshot("sample-gallery")
         guard let motion = gallery.first(where: { $0.file == "motion-60.mp4" })?.result else { throw ScanFailure.unsupported }
         selected = motion.id
+        try checkpoint("mounting the native movie player")
+        let player = AVPlayer(playerItem: AVPlayerItem(asset: try await PlaybackSource.prepare(motion).asset))
+        let playerHost = NSHostingController(rootView: NativeMovieView(player: player))
+        let playerWindow = NSWindow(contentViewController: playerHost)
+        playerWindow.isReleasedWhenClosed = false
+        playerWindow.setContentSize(NSSize(width: 420, height: 260))
+        playerWindow.orderFront(nil)
+        func containsPlayer(_ view: NSView) -> Bool {
+            if let native = view as? AVPlayerView { return native.player === player }
+            return view.subviews.contains(where: containsPlayer)
+        }
+        for _ in 0..<60 {
+            playerHost.view.displayIfNeeded()
+            if containsPlayer(playerHost.view) { break }
+            try await Task.sleep(nanoseconds: 30_000_000)
+        }
+        try check(containsPlayer(playerHost.view), "Movie controls failed to mount in a SwiftUI window")
+        playerWindow.close()
         try checkpoint("comparing full and fast movie progress")
         compareVideo(motion)
         var trackers = [MovieProgress](), partial = Set<Int>(), last = [Int: Double](), captured = false
@@ -188,6 +207,24 @@ extension Workbench {
         try check(cancelledDuringMovie && results.count == resultCount && activeMovie == nil,
                   "Cancelling an open movie left a partial result or progress bar")
 
+        try checkpoint("comparing independent workflows on one portrait")
+        let defaults = settings
+        let comparison = WorkflowComparison()
+        let one = comparison.newDraft(settings: defaults)
+        comparison.update(one)
+        var two = comparison.newDraft(settings: defaults)
+        two.settings.style = defaults.style == .pixelate ? .solid : .pixelate
+        comparison.update(two)
+        comparison.run(source: first, model: self)
+        try await waitForRun()
+        let runs = comparison.workflows.compactMap(\.result)
+        try check(runs.count == 2 && runs.allSatisfy { $0.summary.file == first.summary.file && $0.output != nil }
+                  && runs.map(\.summary.settings) == [one.settings, two.settings] && settings == defaults,
+                  "Workflow settings or results leaked between runs")
+        two.settings = defaults
+        comparison.update(two)
+        try check(comparison.workflows[0].result != nil && comparison.workflows[1].result == nil,
+                  "Edited workflow still displayed stale measurements")
         let missing = Sample(name: "Missing control", file: "missing-control.png", people: false, skin: false,
                              note: "", expectedFrames: nil)
         guard let clear = try Sample.all().first(where: { $0.file == "rocket.bmp" }) else { throw ScanFailure.unsupported }

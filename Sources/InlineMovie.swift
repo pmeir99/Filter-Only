@@ -1,33 +1,42 @@
 import AVKit
 import SwiftUI
 
+enum MovieVersion: String { case filtered, original }
+
 struct PlaybackSource {
     let asset: AVURLAsset
     let converted: Bool
 
-    static func prepare(_ result: ResultFile, convert: Bool = false) async throws -> PlaybackSource {
-        guard result.summary.video != nil, let output = result.output, output.isFileURL,
-              result.summary.decision == "Clear" || result.summary.decision == "Masked" else {
-            throw FilterError.message("A completed filtered movie is required.")
+    static func prepare(_ result: ResultFile, version: MovieVersion = .filtered, convert: Bool = false) async throws -> PlaybackSource {
+        let media: URL
+        switch version {
+        case .original:
+            guard isMovieInput(result.input) else { throw ScanFailure.unsupported }
+            media = result.input
+        case .filtered:
+            guard result.summary.video != nil, let output = result.output,
+                  result.summary.decision == "Clear" || result.summary.decision == "Masked" else {
+                throw FilterError.message("A completed filtered movie is required.")
+            }
+            media = output
         }
+        guard media.isFileURL else { throw ScanFailure.unsupported }
         let folder = result.log.deletingLastPathComponent()
-        let cache = folder.appendingPathComponent("playback.mov")
+        let cache = folder.appendingPathComponent("playback-" + version.rawValue + ".mov")
         func asset(_ url: URL) -> AVURLAsset {
             AVURLAsset(url: url, options: [AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue])
         }
         let fm = FileManager.default
         if fm.fileExists(atPath: cache.path) { return PlaybackSource(asset: asset(cache), converted: true) }
-        let originalOutput = asset(output)
-        if !convert, (try? await directlyPlayable(originalOutput)) == true {
-            return PlaybackSource(asset: originalOutput, converted: false)
+        let candidate = asset(media)
+        if !convert, (try? await directlyPlayable(candidate)) == true {
+            return PlaybackSource(asset: candidate, converted: false)
         }
         try Task.checkCancellation()
         let stage = folder.appendingPathComponent("playback-" + UUID().uuidString)
         try fm.createDirectory(at: stage, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: stage) }
-        // Use only the completed output. A clear WebM keeps its original codec
-        // for export, while local playback can use the bundled decoder.
-        let native = try await ExtraMedia.decode(output, folder: stage, video: true)
+        let native = try await ExtraMedia.decode(media, folder: stage, video: true)
         try Task.checkCancellation()
         do { try fm.moveItem(at: native, to: cache) }
         catch { if !fm.fileExists(atPath: cache.path) { throw error } }
@@ -73,13 +82,13 @@ struct PlaybackSource {
         issue = nil
     }
 
-    func start(_ result: ResultFile, convert: Bool = false) {
+    func start(_ result: ResultFile, version: MovieVersion = .filtered, convert: Bool = false) {
         stop()
         let id = session
         preparing = true
         pending = Task {
             do {
-                let source = try await PlaybackSource.prepare(result, convert: convert)
+                let source = try await PlaybackSource.prepare(result, version: version, convert: convert)
                 try Task.checkCancellation()
                 guard session == id else { return }
                 let item = AVPlayerItem(asset: source.asset)
@@ -93,7 +102,7 @@ struct PlaybackSource {
                         if item.status == .readyToPlay {
                             self.preparing = false
                         } else if item.status == .failed {
-                            self.playbackFailed(result, source: source, error: item.error)
+                            self.playbackFailed(result, version: version, source: source, error: item.error)
                         }
                     }
                 }
@@ -101,7 +110,7 @@ struct PlaybackSource {
                     let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
                     Task { @MainActor in
                         guard let self, self.session == id else { return }
-                        self.playbackFailed(result, source: source, error: error)
+                        self.playbackFailed(result, version: version, source: source, error: error)
                     }
                 }
                 end = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
@@ -119,18 +128,39 @@ struct PlaybackSource {
         }
     }
 
-    private func playbackFailed(_ result: ResultFile, source: PlaybackSource, error: Error?) {
+    private func playbackFailed(_ result: ResultFile, version: MovieVersion, source: PlaybackSource, error: Error?) {
         if !source.converted {
-            start(result, convert: true)
+            start(result, version: version, convert: true)
         } else {
             stop()
-            issue = error?.localizedDescription ?? "Unable to play the filtered movie."
+            issue = error?.localizedDescription ?? "Unable to play this movie."
         }
+    }
+}
+
+struct NativeMovieView: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> AVPlayerView {
+        let view = AVPlayerView()
+        view.controlsStyle = .inline
+        view.videoGravity = .resizeAspect
+        view.player = player
+        return view
+    }
+
+    func updateNSView(_ view: AVPlayerView, context: Context) {
+        if view.player !== player { view.player = player }
+    }
+
+    static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) {
+        view.player = nil
     }
 }
 
 struct InlineMovie<Poster: View>: View {
     let result: ResultFile
+    var version: MovieVersion = .filtered
     @ViewBuilder let poster: () -> Poster
     @StateObject private var playback = InlinePlayback()
     @Environment(\.controlActiveState) private var windowState
@@ -138,23 +168,24 @@ struct InlineMovie<Poster: View>: View {
     var body: some View {
         ZStack {
             if let player = playback.player {
-                VideoPlayer(player: player)
-                    .accessibilityLabel("Filtered video")
+                NativeMovieView(player: player)
+                    .accessibilityLabel(version == .original ? "Original video" : "Filtered video")
             } else {
                 poster()
                 if let issue = playback.issue {
                     VStack {
                         Text(issue).font(.callout).multilineTextAlignment(.center)
-                        Button("Retry playback") { playback.start(result) }
+                        Button("Retry playback") { playback.start(result, version: version) }
                     }.padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
                 } else if !playback.preparing {
-                    InlinePlayButton(label: "Play filtered video", identifier: "playFilteredMovie") { playback.start(result) }
+                    InlinePlayButton(label: "Play " + version.rawValue + " video", identifier: version == .original ? "playOriginalMovie" : "playFilteredMovie") { playback.start(result, version: version) }
                 }
             }
             if playback.preparing {
                 ProgressView("Preparing playback").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
             }
         }
+        .onAppear { if version == .original { playback.start(result, version: version) } }
         .onChange(of: windowState) { _, state in
             if state == .inactive { playback.stop() }
         }
