@@ -1,6 +1,6 @@
 # Verified release measurements
 
-[v1.0.144](https://github.com/pmeir99/Filter-Only/releases/tag/v1.0.144) ran on **Apple M1 (Virtual)** with Version 27.0.1 (Build 26A434).
+[v1.0.152](https://github.com/pmeir99/Filter-Only/releases/tag/v1.0.152) ran on **Apple M1 (Virtual)** with Version 26.7.2 (Build 25G332).
 
 **43 of 43 gallery files** matched their expected decision under the default settings.
 The multi-frame controls matched **123/123** expected frame or page decisions.
@@ -9,13 +9,13 @@ The multi-frame controls matched **123/123** expected frame or page decisions.
 
 | People profile with skin detection | Matches | Misses | False masks | Failures | Median | p95 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| YOLO26 Nano | 8/8 | 0 | 0 | 0 | 97.7 ms | 269.4 ms |
-| YOLO26 Small | 8/8 | 0 | 0 | 0 | 115.7 ms | 276.0 ms |
-| YOLO26 Medium | 8/8 | 0 | 0 | 0 | 189.8 ms | 376.7 ms |
-| YOLO26 Large | 8/8 | 0 | 0 | 0 | 241.3 ms | 399.6 ms |
-| YOLO26 Extra Large | 8/8 | 0 | 0 | 0 | 395.5 ms | 602.0 ms |
-| Vision Fast | 8/8 | 0 | 0 | 0 | 115.5 ms | 294.8 ms |
-| Proxy reference | 8/8 | 0 | 0 | 0 | 604.0 ms | 904.2 ms |
+| YOLO26 Nano | 8/8 | 0 | 0 | 0 | 137.9 ms | 400.5 ms |
+| YOLO26 Small | 8/8 | 0 | 0 | 0 | 213.3 ms | 472.9 ms |
+| YOLO26 Medium | 8/8 | 0 | 0 | 0 | 400.4 ms | 636.1 ms |
+| YOLO26 Large | 8/8 | 0 | 0 | 0 | 410.7 ms | 833.3 ms |
+| YOLO26 Extra Large | 8/8 | 0 | 0 | 0 | 630.5 ms | 748.9 ms |
+| Vision Fast | 8/8 | 0 | 0 | 0 | 141.4 ms | 393.6 ms |
+| Proxy reference | 8/8 | 0 | 0 | 0 | 514.2 ms | 745.9 ms |
 
 The sample set includes two different skin tones, an isolated hand, an 88 px thumbnail and clear controls. Each file is scanned independently. Median and p95 are nearest-rank percentiles over eight files. The app can repeat this comparison on the target Mac.
 
@@ -29,19 +29,19 @@ Five warm passes on four fine-art nudity controls (two photographs and two paint
 
 | Measurement | Observations | Median | p95 |
 | --- | ---: | ---: | ---: |
-| Adult check | 35 | 8.0 ms | 15.2 ms |
-| Nano inference | 35 | 19.2 ms | 29.6 ms |
-| Adult inputs · on | 20 | 39.2 ms | 51.2 ms |
-| Adult inputs · off | 20 | 102.2 ms | 120.0 ms |
-| Ordinary inputs · on | 15 | 94.8 ms | 113.1 ms |
-| Ordinary inputs · off | 15 | 85.6 ms | 104.3 ms |
+| Adult check | 35 | 11.6 ms | 25.9 ms |
+| Nano inference | 35 | 29.7 ms | 51.1 ms |
+| Adult inputs · on | 20 | 65.4 ms | 112.2 ms |
+| Adult inputs · off | 20 | 132.5 ms | 219.2 ms |
+| Ordinary inputs · on | 15 | 131.1 ms | 1476.3 ms |
+| Ordinary inputs · off | 15 | 123.5 ms | 171.2 ms |
 
 The release build also timed 50 warm Core ML calls per precision on ten source images. These calls use pre-sized inputs in the Python Core ML harness. The native app timings above include its own preprocessing.
 
 | Classifier precision | Median call | p95 | Maximum class-probability error against source |
 | --- | ---: | ---: | ---: |
-| FP32 (shipped) | 7.1 ms | 8.0 ms | 0.000 percentage points |
-| FP16 comparison | 4.8 ms | 5.2 ms | 4.207 percentage points |
+| FP32 (shipped) | 10.6 ms | 15.0 ms | 0.000 percentage points |
+| FP16 comparison | 6.1 ms | 10.4 ms | 4.207 percentage points |
 
 ## Person details (Beta)
 
@@ -49,12 +49,12 @@ Five warm passes alternated enabled and disabled scans. End-to-end measurements 
 
 | Measurement | Observations | Median | p95 |
 | --- | ---: | ---: | ---: |
-| Face model | 25 | 1.2 ms | 1.4 ms |
-| Complete face analysis | 25 | 15.1 ms | 21.1 ms |
-| Portrait, off | 25 | 99.6 ms | 453.5 ms |
-| Portrait, on | 25 | 115.2 ms | 505.6 ms |
-| Empty scene, off | 5 | 99.7 ms | 114.4 ms |
-| Empty scene, on | 5 | 90.2 ms | 103.9 ms |
+| Face model | 25 | 1.8 ms | 4.8 ms |
+| Complete face analysis | 25 | 21.5 ms | 45.4 ms |
+| Portrait, off | 25 | 149.5 ms | 740.7 ms |
+| Portrait, on | 25 | 191.3 ms | 778.4 ms |
+| Empty scene, off | 5 | 145.4 ms | 199.4 ms |
+| Empty scene, on | 5 | 169.6 ms | 219.7 ms |
 
 | Historical portrait | Age group returned | Appearance returned |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ Five warm passes alternated enabled and disabled scans. End-to-end measurements 
 
 These portraits check integration. Population accuracy and performance near the age boundary require a broader, independently labeled evaluation.
 
-[Age and appearance measurements](https://github.com/pmeir99/Filter-Only/releases/download/v1.0.144/person-details-benchmark.json) · [Offline web samples and frame results](https://github.com/pmeir99/Filter-Only/releases/download/v1.0.144/web-media.json)
+[Age and appearance measurements](https://github.com/pmeir99/Filter-Only/releases/download/v1.0.152/person-details-benchmark.json) · [Offline web samples and frame results](https://github.com/pmeir99/Filter-Only/releases/download/v1.0.152/web-media.json)
 
 ## Video filtration
 
@@ -74,14 +74,14 @@ The packaged app scanned labeled movies and reopened each export to check its pi
 
 | Clip | People model with skin | Mode | Source → inspected | Masked | Frame mismatches | Elapsed |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
-| motion-60.mp4 | YOLO26 Nano | Full rate | 24 → 24 | 8 | 0 | 1946.7 ms |
-| motion-60.mp4 | YOLO26 Nano | 30 fps cap | 24 → 12 | 4 | 0 | 1162.8 ms |
-| motion-60.mp4 | YOLO26 Small | 30 fps cap | 24 → 12 | 4 | 0 | 1505.1 ms |
-| burst-120.webm | YOLO26 Nano | 30 fps cap | 24 → 6 | 0 | 0 | 750.0 ms |
-| variable-rate.mp4 | YOLO26 Nano | 30 fps cap | 7 → 5 | 2 | 0 | 752.6 ms |
+| motion-60.mp4 | YOLO26 Nano | Full rate | 24 → 24 | 8 | 0 | 2768.4 ms |
+| motion-60.mp4 | YOLO26 Nano | 30 fps cap | 24 → 12 | 4 | 0 | 1381.2 ms |
+| motion-60.mp4 | YOLO26 Small | 30 fps cap | 24 → 12 | 4 | 0 | 2088.9 ms |
+| burst-120.webm | YOLO26 Nano | 30 fps cap | 24 → 6 | 0 | 0 | 890.8 ms |
+| variable-rate.mp4 | YOLO26 Nano | 30 fps cap | 7 → 5 | 2 | 0 | 913.6 ms |
 
-[Video measurements and stage times](https://github.com/pmeir99/Filter-Only/releases/download/v1.0.144/video-benchmark.json) · [Fixture design and interpretation](video.md)
+[Video measurements and stage times](https://github.com/pmeir99/Filter-Only/releases/download/v1.0.152/video-benchmark.json) · [Fixture design and interpretation](video.md)
 
 The counts describe these fixtures. They do not establish a general accuracy rate or a latency bound for other hardware or images.
 
-[File-by-file results](https://github.com/pmeir99/Filter-Only/releases/download/v1.0.144/samples.json) · [Full comparison](https://github.com/pmeir99/Filter-Only/releases/download/v1.0.144/benchmark.json)
+[File-by-file results](https://github.com/pmeir99/Filter-Only/releases/download/v1.0.152/samples.json) · [Full comparison](https://github.com/pmeir99/Filter-Only/releases/download/v1.0.152/benchmark.json)
