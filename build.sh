@@ -17,7 +17,7 @@ xcrun swiftc -O -whole-module-optimization -swift-version 5 Sources/*.swift Sour
 xcrun swiftc -O -parse-as-library Helpers/Replace.swift -o "$contents/Helpers/replace"
 python3 Tools/fetch.py "$cache"
 bash Tools/build-ffmpeg.sh "$cache/ffmpeg-9.1.tar.xz" "$contents/Helpers/ffmpeg"
-for name in yolo26n-seg yolo26s-seg; do
+for name in yolo26{n,s,m,l,x}-seg; do
   unzip -oq "$cache/$name.zip" -d "$stage/$name"
   xcrun coremlcompiler compile "$stage/$name/$name.mlpackage" "$resources"
 done
@@ -25,6 +25,9 @@ for model in "$cache/"*.mlmodel; do xcrun coremlcompiler compile "$model" "$reso
 python3 Tools/convert_skin.py "$cache/selfie.tflite" "$stage/SelfieSkin.mlpackage"
 python3 Tests/check_skin.py "$stage/SelfieSkin.mlpackage" "$cache"
 xcrun coremlcompiler compile "$stage/SelfieSkin.mlpackage" "$resources"
+python3 Tools/convert_adult.py "$cache/adult-mobilenet.zip" "$stage/AdultContent.mlpackage"
+python3 Tests/check_adult.py "$stage/AdultContent.mlpackage" "$cache"
+xcrun coremlcompiler compile "$stage/AdultContent.mlpackage" "$resources"
 python3 Tools/samples.py "$cache" "$resources/Samples"
 for helper in resvg gh; do
   unzip -oq "$cache/$helper.zip" -d "$stage/$helper"

@@ -13,8 +13,11 @@ struct GalleryItem: Identifiable {
             }
         }
     }
-    let sample: Sample
-    var id: String { sample.file }
+    let id = UUID()
+    let url: URL
+    let sample: Sample?
+    let expected: String?
+    var file: String { url.lastPathComponent }
     var status = Status.queued
     var result: ResultFile? {
         if case let .finished(result, _) = status { return result }
@@ -23,6 +26,13 @@ struct GalleryItem: Identifiable {
 }
 
 extension Workbench {
+    var galleryTitle: String { gallery.first?.sample == nil ? "Imported files" : "Sample gallery" }
+
+    func repeatGallery() {
+        if gallery.first?.sample != nil { samples() }
+        else { run(gallery.map { ($0.url, $0.expected) }) }
+    }
+
     var galleryFinished: Int {
         gallery.filter {
             switch $0.status {
@@ -33,12 +43,17 @@ extension Workbench {
     }
 
     func runGallery(_ samples: [Sample], warmup: Task<Void, Never>?) {
-        guard !busy, !samples.isEmpty else { return }
+        let items = samples.map { GalleryItem(url: $0.url, sample: $0, expected: $0.expected(settings.target)) }
+        runGallery(items, warmup: warmup)
+    }
+
+    func runGallery(_ items: [GalleryItem], warmup: Task<Void, Never>?) {
+        guard !busy, !items.isEmpty else { return }
         let chosen = settings
-        gallery = samples.map { GalleryItem(sample: $0) }
+        gallery = items
         selected = galleryID
         busy = true
-        progress = "Filtering samples"
+        progress = "Filtering files"
         task = Task {
             defer {
                 for index in gallery.indices where gallery[index].status.pending {
@@ -55,20 +70,20 @@ extension Workbench {
                     // model inputs and encoders on a 16 GB Mac.
                     var next = 0
                     @MainActor func enqueue(_ group: inout TaskGroup<(Int, GalleryItem.Status)>) {
-                        let index = next, sample = samples[next]
+                        let index = next, item = items[next]
                         next += 1
-                        let movie = isMovieInput(sample.url) ? MovieProgress() : nil
+                        let movie = isMovieInput(item.url) ? MovieProgress() : nil
                         gallery[index].status = .filtering(movie)
                         group.addTask {
                             do {
                                 try Task.checkCancellation()
                                 // Parallelize across files. Waiting on a second detector task here
                                 // can occupy every worker before that detector gets to run.
-                                let result = try await pipeline(sample.url, settings: chosen, policy: policy,
-                                                                expected: sample.expected(chosen.target),
+                                let result = try await pipeline(item.url, settings: chosen, policy: policy,
+                                                                expected: item.expected,
                                                                 warmup: warmup, movieProgress: movie, overlapDetectors: false)
                                 try Task.checkCancellation()
-                                return (index, .finished(result, galleryThumbnail(result.preview)))
+                                return (index, .finished(result, item.sample == nil ? nil : galleryThumbnail(result.preview)))
                             } catch is CancellationError {
                                 return (index, .cancelled)
                             } catch {
@@ -76,12 +91,12 @@ extension Workbench {
                             }
                         }
                     }
-                    while next < min(4, samples.count) && !Task.isCancelled { enqueue(&group) }
+                    while next < min(4, items.count) && !Task.isCancelled { enqueue(&group) }
                     while let (index, status) = await group.next() {
                         gallery[index].status = status
                         if case let .finished(result, _) = status { results.append(result) }
-                        progress = "\(galleryFinished) of \(samples.count) samples finished"
-                        if next < samples.count && !Task.isCancelled { enqueue(&group) }
+                        progress = "\(galleryFinished) of \(items.count) files finished"
+                        if next < items.count && !Task.isCancelled { enqueue(&group) }
                     }
                 }
             } catch {
@@ -100,12 +115,12 @@ struct SampleGallery: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Sample gallery").font(.title2.bold())
+                    Text(model.galleryTitle).font(.title2.bold())
                     Text("\(model.galleryFinished) of \(model.gallery.count) finished")
                         .font(.callout).foregroundStyle(.secondary).monospacedDigit()
                 }
                 Spacer()
-                Button("Run again") { model.samples() }.disabled(model.busy)
+                Button("Run again") { model.repeatGallery() }.disabled(model.busy)
             }.padding()
             if model.gallery.contains(where: { $0.status.pending }) {
                 ProgressView(value: Double(model.galleryFinished), total: Double(model.gallery.count))
@@ -150,8 +165,8 @@ private struct GalleryCard: View {
             if item.result != nil { Button(action: open) { card }.buttonStyle(.plain) }
             else { card.accessibilityElement(children: .combine) }
         }
-        .accessibilityIdentifier("gallery-" + item.sample.file)
-        .help(item.result?.summary.reason ?? item.sample.note)
+        .accessibilityIdentifier("gallery-" + item.file)
+        .help(item.result?.summary.reason ?? item.sample?.note ?? item.file)
     }
     private var card: some View {
         let label = status
@@ -163,13 +178,13 @@ private struct GalleryCard: View {
                 } else if case let .filtering(movie?) = item.status {
                     MovieProgressBar(tracker: movie, compact: true).padding(10)
                 } else {
-                    Image(systemName: isMovieInput(item.sample.url) ? "film" : "photo")
+                    Image(systemName: item.sample == nil ? "eye.slash" : (isMovieInput(item.url) ? "film" : "photo"))
                         .font(.title2).foregroundStyle(.tertiary)
                 }
             }.frame(height: 108).clipped()
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.sample.name).font(.headline).lineLimit(1)
-                Text(item.sample.file).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(item.sample?.name ?? item.file).font(.headline).lineLimit(1)
+                if item.sample != nil { Text(item.file).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 HStack {
                     Label(label.0, systemImage: label.1).foregroundStyle(label.2)
                     if let r = item.result, let expected = r.summary.expected,

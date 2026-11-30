@@ -37,12 +37,24 @@ private func verifyCadenceAndSettings() throws {
     legacy.margin = 0.12
     var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as! [String: Any]
     fields.removeValue(forKey: "fastVideoFiltration")
+    fields.removeValue(forKey: "nsfwBlock")
+    fields.removeValue(forKey: "includeIsolatedSkin")
     let data = try JSONSerialization.data(withJSONObject: fields)
     let restored = try JSONDecoder().decode(Settings.self, from: data)
     try checkVideo(legacy == restored, "Upgrading lost filter settings")
     legacy.fastVideoFiltration = true
     let roundTrip = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(legacy))
     try checkVideo(roundTrip == legacy, "Fast video setting did not persist")
+    var covered = legacy
+    covered.nsfwBlock = false
+    covered.profile = .extraLarge
+    covered.target = .people
+    covered.skinOnly = true
+    var saved = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(covered))
+    try checkVideo(saved.skinOnly && !saved.nsfwBlock && saved.profile == .extraLarge,
+                   "The selected coverage, classifier or model changed after relaunch")
+    saved.skinOnly = false
+    try checkVideo(saved.target == .people, "Changing coverage lost the separate isolated-skin preference")
 }
 
 private func thumbnailRGB(_ image: CIImage) -> [UInt8] {

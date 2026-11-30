@@ -22,7 +22,7 @@ lines = ["# Filter Only reference", "", "This reference is generated from the bu
          "| Setting | Shipped value |", "| --- | ---: |", *[f"| `{k}` | {v} |" for k,v in policy.items()],
          "", "## Packaged recognition assets", "", "| Build input | SHA-256 |", "| --- | --- |"]
 for name, (url, sha) in assets.items():
-    if name.endswith((".mlmodel", ".tflite", "-seg.zip")):
+    if name.endswith((".mlmodel", ".tflite", "-seg.zip")) or name == "adult-mobilenet.zip":
         lines.append(f"| [{name}]({url}) | `{sha}` |")
 lines += ["", "## Apple silicon build runners", "", ", ".join(re.findall(r"'([\w-]+)'", labels)) + ".", ""]
 text = "\n".join(lines)

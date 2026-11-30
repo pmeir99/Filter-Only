@@ -22,6 +22,12 @@ struct FrameRecord: Codable {
     var expected: String? = nil
     var sourceFrame: Int?
     var outputTimestampSeconds: Double?
+    var adult: AdultScreening?
+}
+
+struct AdultScreening: Codable {
+    let illustrated, explicit, suggestive, score, threshold, ms: Double
+    var blocksFrame: Bool { score >= threshold }
 }
 
 struct VideoMetrics: Codable {
@@ -65,6 +71,7 @@ struct Summary: Codable {
     var compute = "Core ML .all; Vision uses system scheduling"
     var inputType = "", outputType = "", decision = "Failed", reason = ""
     var frames = 0, maskedFrames = 0
+    var fullyBlockedFrames: Int?
     var video: VideoMetrics?
     var stages = [Measurement](), models = [String: Double]()
     var totalMS = 0.0

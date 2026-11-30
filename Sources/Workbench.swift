@@ -21,17 +21,27 @@ import UniformTypeIdentifiers
     }
     @Published var warming = false
     private var warmup: Task<Void,Never>?
-    private var prepared = false
+    private var preparedFor: (Target, Profile?, Bool)?
+    private var warmupGeneration = 0
     func prepare() {
-        guard !prepared else { return }; prepared = true
         let snapshot = settings
+        let selection = (snapshot.target, snapshot.skinOnly ? nil : Optional(snapshot.profile), snapshot.nsfwBlock)
+        guard !busy else { return }
+        if let previous = preparedFor, previous == selection { return }
+        preparedFor = selection
+        warmup?.cancel()
+        warmupGeneration += 1
+        let generation = warmupGeneration
         warming = true
         let job = Task.detached(priority:.utility) {
-            if let policy = try? Policy.current() { try? warmModels(snapshot,policy:policy) }
-            return ()
+            guard !Task.isCancelled, let policy = try? Policy.current() else { return }
+            try? warmModels(snapshot,policy:policy)
         }
         warmup = job
-        Task { await job.value; warming = false; warmup = nil }
+        Task {
+            await job.value
+            if warmupGeneration == generation { warming = false; warmup = nil }
+        }
     }
     var task: Task<Void,Never>?
     var current: ResultFile? { results.first { $0.id == selected } }
@@ -69,6 +79,12 @@ import UniformTypeIdentifiers
         results.append(result); selected = result.id
     }
     func run(_ list: [(URL,String?)]) {
+        if list.count > 1 {
+            runGallery(list.map { GalleryItem(url: $0.0, sample: nil, expected: $0.1) }, warmup: warmup)
+            return
+        }
+        guard !busy, !list.isEmpty else { return }
+        selected = nil
         scan(list.map { (url: $0.0, expected: $0.1, settings: settings) })
     }
     func compareVideo(_ result: ResultFile) {
@@ -171,11 +187,12 @@ struct Studio: View {
     @State private var showSettings = false
     @State private var showBench = false
     @State private var dragging = false
+    @State private var columns: NavigationSplitViewVisibility = .detailOnly
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             List(selection:$model.selected) {
                 if !model.gallery.isEmpty {
-                    Label("Sample gallery", systemImage: "square.grid.2x2").tag(model.galleryID)
+                    Label(model.galleryTitle, systemImage: "square.grid.2x2").tag(model.galleryID)
                 }
                 ForEach(model.results) { result in
                     VStack(alignment:.leading,spacing:4) {
@@ -195,16 +212,11 @@ struct Studio: View {
                     SampleGallery(model: model)
                 } else if let result = model.current {
                     HSplitView {
-                        VStack(spacing:12) {
-                            if let preview = result.preview, let image = NSImage(contentsOf:preview) {
-                                Image(nsImage:image).resizable().interpolation(.high).scaledToFit().padding(22)
-                            } else { Image(systemName:"exclamationmark.triangle").font(.largeTitle).foregroundStyle(.secondary) }
-                            if let out = result.output, result.summary.inputType.hasPrefix("Video") || result.summary.frames > 1 {
-                                Button("Open filtered file") { NSWorkspace.shared.open(out) }.padding(.bottom,12)
-                            }
-                        }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                        PhotoCanvas(result: result).id(result.id)
                         Inspector(result:result,model:model).frame(minWidth:250,idealWidth:290,maxWidth:380)
                     }
+                } else if model.busy {
+                    ProgressView(model.progress).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     VStack(spacing:18) {
                         Image(systemName:"photo.on.rectangle.angled").font(.system(size:52,weight:.light)).foregroundStyle(.teal)
@@ -224,7 +236,7 @@ struct Studio: View {
                             Button("Cancel") { model.task?.cancel() }
                         } else {
                             if model.warming { ProgressView().controlSize(.small); Text("Warming models…") }
-                            Text(model.settings.target.rawValue); Text("·")
+                            Text(model.settings.target.label); Text("·")
                             Text(model.settings.target == .skin ? "MediaPipe skin" : model.settings.profile.rawValue)
                             Spacer(); Text("\(model.results.count) results")
                         }
@@ -249,6 +261,9 @@ struct Studio: View {
             }; return true
         }.overlay { if dragging { RoundedRectangle(cornerRadius:10).stroke(.teal,lineWidth:3).allowsHitTesting(false) } }
         .toolbar {
+            if model.selected != model.galleryID && !model.gallery.isEmpty {
+                Button { model.selected = model.galleryID } label: { Label(model.galleryTitle, systemImage: "square.grid.2x2") }
+            }
             Button { model.open() } label: { Label("Open files",systemImage:"plus") }.disabled(model.busy).keyboardShortcut("o")
             Menu { Button("Run all samples") { model.samples() }.disabled(model.busy)
                 Button("Compare filters on samples") { model.samples(compare:true); showBench = true }.disabled(model.busy)
@@ -279,6 +294,15 @@ struct Inspector: View {
                 }
                 Divider()
                 LabeledContent("Total",value:elapsed(result.summary.totalMS)).font(.headline)
+                LabeledContent("Mask coverage", value: result.summary.settings.target.label)
+                if let blocked = result.summary.fullyBlockedFrames {
+                    LabeledContent("NSFW Block", value: "\(blocked) of \(result.summary.frames) fully covered")
+                } else { LabeledContent("NSFW Block", value: "Off") }
+                if let assessment = result.firstFrame?.adult {
+                    LabeledContent("Preview adult score", value: assessment.score.formatted(.number.precision(.fractionLength(3))))
+                    LabeledContent("Adult check", value: elapsed(assessment.ms))
+                }
+                LabeledContent("Configured treatment", value: result.summary.settings.style.rawValue)
                 LabeledContent("Format",value:result.summary.inputType)
                 if let video = result.summary.video {
                     LabeledContent("Video frames", value: "\(result.summary.frames) of \(video.sourceFrames) inspected")
@@ -322,12 +346,26 @@ struct Preferences: View {
                 switch pane {
                 case .filters:
                 Section("Recognition") {
-                    Picker("Target",selection:$model.settings.target) { ForEach(Target.allCases,id:\.self) { Text($0.rawValue) } }
-                    Picker("People model",selection:$model.settings.profile) { ForEach(Profile.allCases,id:\.self) { Text($0.rawValue) } }.disabled(model.settings.target == .skin)
+                    Toggle("NSFW Block", isOn: $model.settings.nsfwBlock)
+                        .help("Cover a flagged image or video frame with solid black.")
+                    Picker("Mask coverage", selection: $model.settings.skinOnly) {
+                        Text("Skin only").tag(true)
+                        Text("Entire person").tag(false)
+                    }.pickerStyle(.segmented)
+                    if !model.settings.skinOnly {
+                        Toggle("Also mask isolated skin", isOn: Binding(
+                            get: { model.settings.includeIsolatedSkin },
+                            set: { model.settings.target = $0 ? .both : .people }))
+                        Picker("People model",selection:$model.settings.profile) {
+                            ForEach(Profile.allCases,id:\.self) { Text($0.rawValue) }
+                        }.help("Medium, Large and Extra Large use progressively larger YOLO26 segmentation models.")
+                    }
                 }
                 Section("Mask") {
                     Picker("Treatment",selection:$model.settings.style) { ForEach(Style.allCases,id:\.self) { Text($0.rawValue) } }
-                    Picker("Geometry",selection:$model.settings.shape) { ForEach(Shape.allCases,id:\.self) { Text($0.rawValue) } }
+                    if !model.settings.skinOnly {
+                        Picker("Geometry",selection:$model.settings.shape) { ForEach(Shape.allCases,id:\.self) { Text($0.rawValue) } }
+                    }
                     if model.settings.style == .solid {
                         ColorPicker("Paint color",selection:Binding(get:{
                             let hex = UInt32(model.settings.color,radix:16) ?? 0x222222
@@ -337,7 +375,9 @@ struct Preferences: View {
                         }),supportsOpacity:false)
                     } else if model.settings.style == .blur { Slider(value:$model.settings.strength,in:0.05...1) { Text("Blur strength") } }
                     else { Slider(value:$model.settings.pixelSize,in:0.05...1) { Text("Block size") } }
-                    Slider(value:$model.settings.margin,in:0...0.2) { Text("Extra margin · \(Int(model.settings.margin*100))%") }
+                    if !model.settings.skinOnly {
+                        Slider(value:$model.settings.margin,in:0...0.2) { Text("Extra margin · \(Int(model.settings.margin*100))%") }
+                    }
                 }
                 case .video:
                     Section {
@@ -354,7 +394,7 @@ struct Preferences: View {
                 }
             }.formStyle(.grouped)
             HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }.padding([.horizontal,.bottom])
-        }.frame(width:520,height:550)
+        }.frame(width:520,height:550).onDisappear { model.prepare() }
     }
 }
 struct Comparison: View {
