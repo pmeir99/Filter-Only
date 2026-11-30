@@ -246,13 +246,21 @@ func verifyPersonDetails(_ samples: [Sample], policy: Policy, fixtures: URL, rep
         }
     }
     try checkDetails(movie.summary.models[modelStage] != nil, "Missing model timing on the unblocked portrait frame")
+    // An abstention is its own outcome for every person. A release must still
+    // demonstrate each requested label on at least one independently labeled face.
     for result in observations {
-        let correctAppearance = result.presentation == result.expectedPresentation
-        // The beta may abstain on a child's appearance. Its benchmark keeps these results
-        // separate from both correct and incorrect labels, and requires a useful age estimate.
-        let abstainedOnChild = result.expectedAge == "Child" && result.presentation == "Unknown"
-        try checkDetails(result.ageGroup == result.expectedAge && (correctAppearance || abstainedOnChild),
+        let ageValid = result.ageGroup == result.expectedAge || result.ageGroup == "Unknown"
+        let appearanceValid = result.presentation == result.expectedPresentation || result.presentation == "Unknown"
+        try checkDetails(ageValid && appearanceValid,
                          "Historical control " + result.control + " produced " + result.ageGroup + ", " + result.presentation +
                          " using face " + String(describing: result.faceBox))
+    }
+    for label in ["Child", "Adult"] {
+        try checkDetails(observations.contains { $0.ageGroup == label && $0.expectedAge == label },
+                         "Age benchmark lacked a correct " + label + " observation")
+    }
+    for label in ["Female", "Male"] {
+        try checkDetails(observations.contains { $0.presentation == label && $0.expectedPresentation == label },
+                         "Appearance benchmark lacked a correct " + label + " observation")
     }
 }

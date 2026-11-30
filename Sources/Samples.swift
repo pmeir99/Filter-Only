@@ -7,6 +7,10 @@ struct Sample: Codable {
     var protectedFrameLabels: [Bool]? = nil
     var expectedAgeGroup: String? = nil
     var expectedPresentation: String? = nil
+    var personReference: String? {
+        guard let age = expectedAgeGroup, let appearance = expectedPresentation else { return nil }
+        return age + " · " + appearance
+    }
     var url: URL { Bundle.main.resourceURL!.appendingPathComponent("Samples/" + file) }
     func expected(_ target: Target) -> String {
         let hit = target == .both ? people || skin : (target == .people ? people : skin)

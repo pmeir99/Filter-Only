@@ -167,7 +167,7 @@ private struct GalleryCard: View {
             else { card.accessibilityElement(children: .combine) }
         }
         .accessibilityIdentifier("gallery-" + item.file)
-        .help(item.result?.summary.reason ?? item.sample?.note ?? item.file)
+        .help(item.sample?.note ?? item.result?.summary.reason ?? item.file)
     }
     private var card: some View {
         let label = status
@@ -194,15 +194,16 @@ private struct GalleryCard: View {
                         Text("Mismatch").foregroundStyle(.orange)
                     }
                 }.font(.caption.weight(.medium))
-                if let sample = item.sample, let age = sample.expectedAgeGroup, let appearance = sample.expectedPresentation,
-                   let result = item.result, result.summary.settings.personDetails {
-                    Text("Expected " + age + " · " + appearance)
+                if let reference = item.sample?.personReference {
+                    Text("Expected " + reference)
                         .font(.caption).foregroundStyle(.secondary)
-                    let details = result.firstFrame?.personDetails ?? []
-                    if details.count == 1 {
-                        Text("Estimate " + details[0].ageGroup + " · " + details[0].presentation).font(.caption)
-                    } else {
-                        Text("Estimate unavailable").font(.caption).foregroundStyle(.secondary)
+                    if let result = item.result, result.summary.settings.personDetails {
+                        let details = result.firstFrame?.personDetails ?? []
+                        if details.count == 1 {
+                            Text("Estimate " + details[0].ageGroup + " · " + details[0].presentation).font(.caption)
+                        } else {
+                            Text("Estimate unavailable").font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 if case let .failed(reason) = item.status {

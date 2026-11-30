@@ -52,14 +52,12 @@ final class HoldOriginalButton: NSButton {
             })
         }
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .keyDown, .keyUp, .flagsChanged]) { [weak self] event in
-            MainActor.assumeIsolated {
-                guard let self else { return event }
-                return self.handle(event)
-            }
+            let consumed = MainActor.assumeIsolated { self?.consume(event) ?? false }
+            return consumed ? nil : event
         }
     }
 
-    private func handle(_ event: NSEvent) -> NSEvent? {
+    private func consume(_ event: NSEvent) -> Bool {
         if event.type == .leftMouseDown, keyCode != nil {
             cancelHold()
         } else if event.type == .leftMouseUp, mouseHeld {
@@ -68,7 +66,7 @@ final class HoldOriginalButton: NSButton {
         } else if event.type == .keyUp, event.keyCode == keyCode {
             keyCode = nil
             setHighlight()
-            return nil
+            return true
         } else if event.type == .flagsChanged, !event.modifierFlags.contains(.option), keyCode != nil,
                   keyCode != 49 && keyCode != 36 {
             keyCode = nil
@@ -81,10 +79,10 @@ final class HoldOriginalButton: NSButton {
             let focusedPress = window?.firstResponder === self && modifiers.isEmpty && (event.keyCode == 49 || event.keyCode == 36)
             if shortcut || focusedPress {
                 if !event.isARepeat { keyCode = event.keyCode; setHighlight() }
-                return nil
+                return true
             }
         }
-        return event
+        return false
     }
 
     override func resignFirstResponder() -> Bool {

@@ -43,9 +43,9 @@ extension Workbench {
             }
         }
         try checkpoint("checking photo navigation and momentary original")
-        guard let first = gallery.first?.result, let last = gallery.last?.result else { throw ScanFailure.unsupported }
+        guard let first = gallery.first?.result, let lastPhoto = gallery.last?.result else { throw ScanFailure.unsupported }
         selected = first.id
-        try check(adjacentGalleryResult(-1) == nil && adjacentGalleryResult(1) == last.id, "Gallery arrow order changed")
+        try check(adjacentGalleryResult(-1) == nil && adjacentGalleryResult(1) == lastPhoto.id, "Gallery arrow order changed")
         window.makeKeyAndOrderFront(nil)
         func holdButton(_ view: NSView) -> HoldOriginalButton? {
             if let button = view as? HoldOriginalButton { return button }
@@ -77,7 +77,7 @@ extension Workbench {
         hold.mouseDown(with: down)
         stepGallery(1)
         try await Task.sleep(nanoseconds: 350_000_000)
-        try check(selected == last.id && !hold.showingOriginal && adjacentGalleryResult(1) == nil,
+        try check(selected == lastPhoto.id && !hold.showingOriginal && adjacentGalleryResult(1) == nil,
                   "Navigation carried the revealed original to another item")
         stepGallery(-1)
         try check(selected == first.id, "Reverse navigation lost the first photo")

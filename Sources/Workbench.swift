@@ -66,6 +66,11 @@ import UniformTypeIdentifiers
     }
 
     var current: ResultFile? { results.first { $0.id == selected } }
+    private lazy var referenceSamples = (try? Sample.all()) ?? []
+    func referenceSample(for result: ResultFile) -> Sample? {
+        guard result.summary.expected != nil else { return nil }
+        return referenceSamples.first { $0.file == result.summary.file }
+    }
     init() {
         settings = UserDefaults.standard.data(forKey:"filter.settings").flatMap { try? JSONDecoder().decode(Settings.self,from:$0) } ?? Settings()
     }
@@ -113,7 +118,7 @@ import UniformTypeIdentifiers
         source.fastVideoFiltration = false
         var fast = source
         fast.fastVideoFiltration = true
-        let sample = result.summary.expected == nil ? nil : (try? Sample.all())?.first { $0.file == result.summary.file }
+        let sample = referenceSample(for: result)
         let expected = sample?.expected(settings)
         scan([(result.input, expected, source), (result.input, expected, fast)])
     }
@@ -183,7 +188,7 @@ import UniformTypeIdentifiers
         }
     }
     func rescan(_ result: ResultFile) {
-        let sample = result.summary.expected == nil ? nil : (try? Sample.all())?.first { $0.file == result.summary.file }
+        let sample = referenceSample(for: result)
         run([(result.input,sample?.expected(settings))], recordStandalone: false)
     }
     func checkConfig(quiet: Bool = false) {
@@ -311,6 +316,12 @@ struct Inspector: View {
                 Text(result.summary.decision).font(.title2.bold()).foregroundStyle(result.summary.decision == "Failed" ? Color.orange : Color.primary)
                 Text(result.summary.reason).font(.callout).textSelection(.enabled)
                 if let expected = result.summary.expected { Text("Expected \(expected) · " + (expected == result.summary.decision ? "Match" : "Mismatch")).font(.callout.bold()) }
+                if let sample = model.referenceSample(for: result) {
+                    Text(sample.note).font(.caption).foregroundStyle(.secondary)
+                    if let reference = sample.personReference {
+                        LabeledContent("Expected person labels", value: reference).font(.caption)
+                    }
+                }
                 if let misses = result.summary.mismatchedFrames {
                     Text("\(result.summary.frames-misses.count) of \(result.summary.frames) inspected frame labels matched").font(.caption)
                 }
