@@ -80,7 +80,13 @@ extension Workbench {
             guard case let .finished(r, image?) = item.status, image.width > 0, image.height > 0,
                   r.preview != nil, r.output != nil, r.summary.file == item.file,
                   r.summary.decision == r.summary.expected, (r.summary.mismatchedFrames ?? []).isEmpty else {
-                throw FilterError.message("Incorrect sample or missing preloaded thumbnail for " + item.file)
+                if let r = item.result {
+                    try r.exportReport(to: directory.appendingPathComponent("gallery-" + item.file + ".json"))
+                    let mismatches = r.summary.mismatchedFrames ?? []
+                    throw FilterError.message("Gallery " + item.file + " · " + r.summary.decision + " · " +
+                                              r.summary.reason + " · mismatched frames " + String(describing: mismatches))
+                }
+                throw FilterError.message("Missing finished gallery result for " + item.file)
             }
         }
         selected = galleryID
