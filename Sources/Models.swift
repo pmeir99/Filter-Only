@@ -240,11 +240,11 @@ private func components(_ probabilities: [Float], width w: Int, height h: Int, s
     let seeds = seedMap ?? probabilities
     for i in probabilities.indices where state[i] == 1 && seeds[i] >= seed {
         queue.removeAll(keepingCapacity: true); queue.append(i); state[i] = 0
-        var head = 0, peak = probabilities[i], left = w, right = 0, top = h, bottom = 0
+        var head = 0, peak = seeds[i], left = w, right = 0, top = h, bottom = 0
         while head < queue.count {
             let v = queue[head]; head += 1
             let x = v % w, y = v / w
-            peak = max(peak, probabilities[v])
+            peak = max(peak, seeds[v])
             left = min(left,x); right = max(right,x); top = min(top,y); bottom = max(bottom,y)
             for ny in max(0,y-1)...min(h-1,y+1) {
                 for nx in max(0,x-1)...min(w-1,x+1) where state[ny*w+nx] == 1 {
@@ -297,8 +297,10 @@ private func skinProbabilities(_ image: CGImage, rotated: Bool) throws -> [Float
 
 func skin(_ image: CGImage, policy: Policy, trace: ScanTimings, refineEdges: Bool) throws -> SkinComponents? {
     let primary = try skinProbabilities(image, rotated: false)
-    let seed = Float(policy.skinSeed)
-    guard primary.contains(where: { $0 >= seed }) else { return nil }
+    // A weaker proposal can enter anatomical verification but cannot authorize
+    // standalone paint. Its reported confidence always comes from the primary view.
+    let candidateSeed = Float((policy.skinSeed + policy.skinEdge) / 2)
+    guard primary.contains(where: { $0 >= candidateSeed }) else { return nil }
     var values = primary
     if refineEdges {
         // Extend connected proposals from a second orientation. An isolated patch
@@ -309,7 +311,7 @@ func skin(_ image: CGImage, policy: Policy, trace: ScanTimings, refineEdges: Boo
     }
     trace.next("skin components")
     var pixels = [[Int]]()
-    let matte = components(values, width: 256, height: 256, seed: seed, edge: Float(policy.skinEdge),
+    let matte = components(values, width: 256, height: 256, seed: candidateSeed, edge: Float(policy.skinEdge),
                            minimum: policy.minimumSkinPixels, label: "MediaPipe body/face skin", trace: trace,
                            seedMap: primary, saveComponent: { pixels.append($0) })
     return matte.map { SkinComponents(matte: $0, pixels: pixels) }

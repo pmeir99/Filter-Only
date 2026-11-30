@@ -43,27 +43,35 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
     }
     var skinMatte = segments?.matte
 
-    // Low-detail texture occasionally resembles skin at one resolution. Use
-    // anatomical evidence before accepting such a proposal, and rescue small
-    // faces that the modern instance model misses after upscaling.
+    // Independent anatomy can recover a person missed by a single segmentation
+    // pass, including a compressed or blurred frame of any size. Only an anchor
+    // warrants the more expensive recovery matte.
     var support = (people?.mattes.flatMap(\.regions) ?? []) + (people?.faces ?? [])
-    if edge <= 128 && people == nil && (settings.profile != .reference || settings.target == .skin)
-        && (settings.target != .skin || skinMatte != nil) {
-        trace.next("small image confirmation")
+    var checkedFaces: [PersonAnchor]?
+    let small = edge <= 128
+    if people == nil && (settings.profile != .reference || settings.skinOnly) &&
+        (!settings.skinOnly || (small && skinMatte != nil)) {
+        trace.next("independent person confirmation")
         let raster = try recognitionRaster(image)
-        var anchors = try nativePeople(raster,paddedRetry:true)
-        if anchors.isEmpty { anchors = try FaceBoxes.detect(image) }
+        var anchors: [PersonAnchor]
+        if small {
+            anchors = try nativePeople(raster, paddedRetry: true)
+            if anchors.isEmpty { anchors = try FaceBoxes.detect(image) }
+        } else {
+            anchors = try nativeFaces(raster)
+        }
+        checkedFaces = anchors.filter(\.isFace)
         if !anchors.isEmpty {
-            let matte = try selectPeople(SemanticPeople.mask(image),anchors:anchors)
+            let matte = try selectPeople(SemanticPeople.mask(image), anchors: anchors)
             if !matte.regions.isEmpty {
                 support = matte.regions
-                if settings.target != .skin { people = ConfirmedPeople(mattes:[matte],faces:[]) }
-            } else if let ref = try recognize(image,longestEdge:edge,settings:settings.environment,trace:trace) {
+                if !settings.skinOnly { people = ConfirmedPeople(mattes: [matte], faces: []) }
+            } else if let ref = try recognize(image, longestEdge: edge, settings: settings.environment, trace: trace) {
                 support = ref.mattes.flatMap(\.regions) + ref.faces
-                if settings.target != .skin { people = ref }
+                if !settings.skinOnly { people = ref }
             }
+            reasons.append("Independent confirmation: \(anchors.count) body/face anchors, \(support.count) supporting regions")
         }
-        reasons.append("Small-image confirmation: \(anchors.count) body/face anchors, \(support.count) supporting regions")
     }
     if let segments, let candidate = skinMatte {
         func supported(_ box: CGRect) -> Bool {
@@ -79,9 +87,10 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
         if proposals.contains(where:{ !accepted($0) }) {
             trace.next("anatomical skin confirmation")
             let raster = try recognitionRaster(image)
-            support += try hands(raster).map(\.box)
-            if proposals.contains(where:{ !accepted($0) }) {
-                support += try nativePeople(raster,paddedRetry:false).filter(\.isFace).map(\.box)
+            if let checkedFaces { support += checkedFaces.map(\.box) }
+            if proposals.contains(where: { !accepted($0) }) { support += try hands(raster).map(\.box) }
+            if checkedFaces == nil && proposals.contains(where: { !accepted($0) }) {
+                support += try nativeFaces(raster).map(\.box)
             }
         }
         let retained = proposals.indices.filter { accepted(proposals[$0]) }
@@ -92,7 +101,7 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
     }
     if settings.target != .people {
         trace.findings += skinPass.trace.findings
-        reasons.append("\(skinMatte?.regions.count ?? 0) accepted skin regions (seed \(policy.skinSeed), edge \(policy.skinEdge), minimum \(policy.minimumSkinPixels) px)")
+        reasons.append("\(skinMatte?.regions.count ?? 0) accepted skin regions (primary seed \(policy.skinSeed), edge \(policy.skinEdge), minimum \(policy.minimumSkinPixels) px)")
     }
     var mattes = people?.mattes ?? []
     if let skinMatte { mattes.append(skinMatte) }

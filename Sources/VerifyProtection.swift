@@ -67,6 +67,48 @@ private func verifyCoverage(_ samples: [Sample], foot: URL, policy: Policy) asyn
     }
 }
 
+private func verifyCompressedPeople(_ samples: [Sample], policy: Policy, directory: URL) async throws {
+    guard let sample = samples.first(where: { $0.file == "variable-rate.mp4" }) else { throw ScanFailure.unsupported }
+    for target in [Target.people, .skin] {
+        var settings = Settings()
+        settings.target = target
+        settings.color = "ff00ff"
+        settings.nsfwBlock = false
+        let r = try await pipeline(sample.url, settings: settings, policy: policy, expected: "Masked")
+        let name = "compressed-" + (settings.skinOnly ? "skin" : "person") + ".json"
+        try r.exportReport(to: directory.appendingPathComponent(name))
+        guard r.summary.mismatchedFrames == [], r.summary.frames == sample.expectedFrames?.count,
+              let url = r.output else {
+            throw FilterError.message("Compressed " + target.label + " · " + r.summary.reason + " · frames " +
+                                      String(describing: r.summary.mismatchedFrames))
+        }
+        let asset = AVURLAsset(url: url)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw ScanFailure.unsupported }
+        let reader = try MovieReader(asset, track)
+        defer { reader.reader.cancelReading() }
+        func maskFraction(_ image: CIImage, _ rect: CGRect) -> Double {
+            let data = verificationPixels(image, topRect: rect)
+            var painted = 0
+            for i in stride(from: 0, to: data.count, by: 4) {
+                if data[i] > 175 && data[i + 1] < 85 && data[i + 2] > 175 { painted += 1 }
+            }
+            return Double(painted) / Double(max(1, data.count / 4))
+        }
+        var index = 0
+        while let sample = try reader.next() {
+            index += 1
+            if index != 2 && index != 4 { continue }
+            guard let raw = CMSampleBufferGetImageBuffer(sample) else { throw ScanFailure.unsupported }
+            let image = CIImage(cvPixelBuffer: raw)
+            let face = maskFraction(image, CGRect(x: 0.40, y: 0.16, width: 0.06, height: 0.07))
+            let suit = maskFraction(image, CGRect(x: 0.47, y: 0.66, width: 0.08, height: 0.07))
+            try requireProtection(face > 0.5 && (settings.skinOnly ? suit < 0.05 : suit > 0.5),
+                                  "Compressed " + target.label + " frame " + String(index) +
+                                  " · painted face " + String(face) + ", flight suit " + String(suit))
+        }
+    }
+}
+
 /// These museum controls are build inputs only. Keep originals and comparisons out of release diagnostics.
 func verifyProtection(_ samples: [Sample], policy: Policy, fixtures: URL, report: URL) async throws {
     let scratch = workRoot.appendingPathComponent("protection-checks")
@@ -84,6 +126,7 @@ func verifyProtection(_ samples: [Sample], policy: Policy, fixtures: URL, report
     let positive = try ["qa-maja.jpg", "qa-odalisque.jpg", "qa-standing.jpg", "qa-seated.jpg"].map(fixture)
     let foot = try fixture("qa-foot.jpg")
     try await verifyCoverage(samples, foot: foot, policy: policy)
+    try await verifyCompressedPeople(samples, policy: policy, directory: report.deletingLastPathComponent())
     guard let clear = samples.first(where: { $0.file == "coffee.tiff" }),
           let portrait = samples.first(where: { $0.file == "portrait.jpg" }) else { throw ScanFailure.unsupported }
     let inputs = [clear.url, positive[0], portrait.url, positive[1], foot, positive[2], positive[3]]
