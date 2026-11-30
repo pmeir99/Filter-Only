@@ -7,12 +7,26 @@ import UniformTypeIdentifiers
 private func properties(_ s: CGImageSource, _ i: Int) -> [String: Any] {
     CGImageSourceCopyPropertiesAtIndex(s, i, nil) as? [String: Any] ?? [:]
 }
-private func timing(_ props: [String: Any]) -> [String: Any]? {
+func animationTiming(_ props: [String: Any]) -> [String: Any]? {
     for key in ["{GIF}", "{PNG}", "{WebP}", "{HEICS}", "{HEIF}"] {
         if let values = props[key] as? [String: Any] { return values }
     }
     return nil
 }
+// GIF's positive Netscape count is the number of repeats after its first
+// play. APNG and WebP store total plays. Zero means repeat indefinitely.
+func animationPasses(_ global: [String: Any]) -> Int {
+    guard let count = animationTiming(global)?["LoopCount"] as? Int else { return 1 }
+    guard count > 0 else { return count == 0 ? 0 : 1 }
+    return global["{GIF}"] != nil ? min(65535, count) + 1 : count
+}
+
+func animationFrameDelay(_ props: [String: Any]) -> Double {
+    let timing = animationTiming(props)
+    let raw = (timing?["UnclampedDelayTime"] ?? timing?["DelayTime"]) as? Double
+    return raw.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? 0.1
+}
+
 private func imageAt(_ src: CGImageSource, _ i: Int) throws -> CIImage {
     guard let image = CGImageSourceCreateImageAtIndex(src, i, nil) else { throw FilterError.message("Cannot decode image \(i+1).") }
     let o = properties(src,i)[kCGImagePropertyOrientation as String] as? Int32 ?? 1
@@ -28,7 +42,7 @@ func rasters(_ url: URL, job: Job, original: URL) throws -> URL {
     if job.summary.inputType.isEmpty { job.summary.inputType = id }
     let multi = count > 1
     let animated = multi && (id.lowercased().contains("gif") || id.lowercased().contains("webp")
-        || id.lowercased().contains("heics") || (timing(properties(src,0))?["DelayTime"] != nil)
+        || id.lowercased().contains("heics") || (animationTiming(properties(src,0))?["DelayTime"] != nil)
         || (id == UTType.png.identifier && multi))
     let type = multi && !animated ? UTType.tiff : UTType.png
     let output = job.folder.appendingPathComponent("filtered." + (type == .tiff ? "tiff" : (animated ? "apng" : "png")))
@@ -38,8 +52,7 @@ func rasters(_ url: URL, job: Job, original: URL) throws -> URL {
         let frame = try painted ?? imageAt(src, i)
         var p = [String: Any]()
         if animated {
-            let t = timing(properties(src,i))
-            let delay = (t?["UnclampedDelayTime"] ?? t?["DelayTime"]) as? Double ?? 0.1
+            let delay = animationFrameDelay(properties(src,i))
             p[kCGImagePropertyPNGDictionary as String] = [kCGImagePropertyAPNGDelayTime as String: delay,
                                                          kCGImagePropertyAPNGUnclampedDelayTime as String: delay]
         }
@@ -69,14 +82,13 @@ func rasters(_ url: URL, job: Job, original: URL) throws -> URL {
                 }
                 destination = writer
                 if animated {
-                    let loops = timing(global)?["LoopCount"] as? Int ?? 1
+                    let loops = animationPasses(global)
                     CGImageDestinationSetProperties(writer, [kCGImagePropertyPNGDictionary:[kCGImagePropertyAPNGLoopCount:loops]] as CFDictionary)
                 }
                 try job.time("Render and encode") { for prior in 0..<index { try append(prior,nil) } }
             }
             if destination != nil { try job.time("Render and encode") { try append(index,painted) } }
-            let t = timing(p)
-            position += (t?["UnclampedDelayTime"] ?? t?["DelayTime"]) as? Double ?? 0.1
+            position += animationFrameDelay(p)
         }
     }
     if let destination {

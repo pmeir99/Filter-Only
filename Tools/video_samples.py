@@ -51,6 +51,12 @@ def make_video_samples(out, ffmpeg, frames, flower):
     for rate, stem in [(24, "24"), (30, "30"), ("30000/1001", "2997")]:
         encode(qa / f"clear-{stem}.mp4", [rocket] * 6, rate)
     encode(qa / "clear-audio.webm", [rocket] * 4, 8, audio=True)
+    # Clear originals keep their input format. Exercise the animation player on
+    # each codec, finite repeats and an infinite loop at unequal frame delays.
+    for extension, format_name, loops in [("gif", "GIF", 1), ("webp", "WEBP", 0), ("apng", "PNG", 2)]:
+        rocket.save(qa / ("clear-animation." + extension), format=format_name, save_all=True,
+                    append_images=[coffee], duration=[140, 260], loop=loops,
+                    **({"lossless": True} if extension == "webp" else {}))
     # Use the same 1-second timeline to compare web delivery containers. Keep
     # the fragmented MP4 initialization and media boxes together for offline use.
     web_frames = [rocket, face, face, coffee]

@@ -148,16 +148,7 @@ struct InlineMovie<Poster: View>: View {
                         Button("Retry playback") { playback.start(result) }
                     }.padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
                 } else if !playback.preparing {
-                    Button { playback.start(result) } label: {
-                        Image(systemName: "play.fill").font(.system(size: 24, weight: .semibold))
-                            .foregroundStyle(.white).padding(.leading, 3)
-                            .frame(width: 62, height: 62)
-                            .background(.black.opacity(0.7), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("playFilteredMovie")
-                    .accessibilityLabel("Play filtered video")
-                    .help("Play filtered video")
+                    InlinePlayButton(label: "Play filtered video", identifier: "playFilteredMovie") { playback.start(result) }
                 }
             }
             if playback.preparing {
@@ -169,5 +160,23 @@ struct InlineMovie<Poster: View>: View {
         }
         .onChange(of: result.id) { _, _ in playback.stop() }
         .onDisappear { playback.stop() }
+    }
+}
+
+struct InlinePlayButton: View {
+    let label, identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "play.fill").font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(.white).padding(.leading, 3)
+                .frame(width: 62, height: 62)
+                .background(.black.opacity(0.7), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+        .accessibilityLabel(label)
+        .help(label)
     }
 }

@@ -23,6 +23,8 @@ struct PhotoCanvas: View {
                     poster(url: result.originalPreview, original: true)
                 } else if result.output != nil, result.summary.video != nil {
                     InlineMovie(result: result) { poster(url: result.preview, original: false) }
+                } else if AnimationReader.supports(result) {
+                    AnimatedPreview(result: result) { poster(url: result.preview, original: false) }
                 } else {
                     poster(url: result.preview, original: false)
                 }
