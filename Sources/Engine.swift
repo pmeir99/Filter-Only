@@ -133,7 +133,7 @@ final class Job {
     }
 }
 
-func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? = nil) async throws -> ResultFile {
+func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? = nil, warmup: Task<Void, Never>? = nil) async throws -> ResultFile {
     let job = try Job(file: url, settings: settings, policy: policy, expected: expected)
     do {
         try Task.checkCancellation()
@@ -141,6 +141,10 @@ func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? 
         try FileManager.default.createDirectory(at:originals,withIntermediateDirectories:false)
         let input = originals.appendingPathComponent(url.lastPathComponent)
         try job.time("Snapshot input") { try FileManager.default.copyItem(at: url, to: input) }
+        if let warmup {
+            let t = clockMS(); await warmup.value
+            job.summary.stages.append(Measurement(stage:"Wait for model warmup",ms:clockMS()-t))
+        }
         let mediaType = UTType(filenameExtension: url.pathExtension)
         let out: URL
         let ext = url.pathExtension.lowercased()

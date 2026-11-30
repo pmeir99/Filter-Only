@@ -1,0 +1,28 @@
+"""Write the GitHub benchmark page from the verified release's own artifacts."""
+import json
+from pathlib import Path
+import re
+import sys
+
+tag, directory = sys.argv[1], Path(sys.argv[2])
+if not re.fullmatch(r'v1\.0\.\d+', tag):
+    raise ValueError('Invalid release tag')
+samples = json.loads((directory/'samples.json').read_text())
+rows = json.loads((directory/'benchmark.json').read_text())
+if not samples or not rows:
+    raise ValueError('Missing release measurements')
+misses = [s for s in samples if s['decision'] != s['expected']]
+base = 'https://github.com/pmeir99/Filter-Only/releases'
+lines = ['# Verified release measurements', '', f"[{tag}]({base}/tag/{tag}) ran on **{samples[0]['hardware']}** with {samples[0]['os']}.",
+         '',f"**{len(samples)-len(misses)} of {len(samples)} gallery files** matched their expected decision under the default settings.",
+         '', '## Repeated still-image pass', '', '| People profile with skin detection | Matches | Misses | False masks | Failures | Median | p95 |',
+         '| --- | ---: | ---: | ---: | ---: | ---: | ---: |']
+for r in rows:
+    if r['pass'] == 'Repeat':
+        lines.append(f"| {r['profile']} | {r['expectedMatches']}/{r['files']} | {r['missed']} | {r['falseMasks']} | {r['errors']} | {r['medianMS']:.1f} ms | {r['p95MS']:.1f} ms |")
+lines += ['', 'The sample set includes two different skin tones, an isolated hand, an 88 px thumbnail and clear controls. Each file is scanned independently. Median and p95 are nearest-rank percentiles over eight files. The app can repeat this comparison on the target Mac.',
+          '', '## Gallery differences', '']
+lines += ([f"- {s['file']} expected **{s['expected']}** and produced **{s['decision']}**." for s in misses] or ['All gallery decisions matched the labels.'])
+lines += ['', 'The counts describe these fixtures. They do not establish a general accuracy rate or a latency bound for other hardware or images.',
+          '',f"[File-by-file results]({base}/download/{tag}/samples.json) · [Full comparison]({base}/download/{tag}/benchmark.json)", '']
+print('\n'.join(lines),end='')

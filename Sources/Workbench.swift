@@ -16,10 +16,39 @@ import UniformTypeIdentifiers
     @Published var autoConfig = UserDefaults.standard.bool(forKey:"filter.autoConfig") {
         didSet { UserDefaults.standard.set(autoConfig,forKey:"filter.autoConfig") }
     }
+    @Published var warming = false
+    private var warmup: Task<Void,Never>?
+    private var prepared = false
+    func prepare() {
+        guard !prepared else { return }; prepared = true
+        let snapshot = settings
+        warming = true
+        let job = Task.detached(priority:.utility) {
+            if let policy = try? Policy.current() { try? warmModels(snapshot,policy:policy) }
+            return ()
+        }
+        warmup = job
+        Task { await job.value; warming = false; warmup = nil }
+    }
     var task: Task<Void,Never>?
     var current: ResultFile? { results.first { $0.id == selected } }
     init() {
         settings = UserDefaults.standard.data(forKey:"filter.settings").flatMap { try? JSONDecoder().decode(Settings.self,from:$0) } ?? Settings()
+    }
+    func verifyWindow(report: URL) async {
+        do {
+            guard let sample = try Sample.all().first(where:{ $0.file == "portrait.jpg" }) else { throw ScanFailure.unsupported }
+            run([(sample.url,"Masked")])
+            for _ in 0..<600 where busy || NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain && !($0 is NSPanel) }) == nil {
+                try await Task.sleep(nanoseconds:100_000_000)
+            }
+            guard let window = NSApp.windows.first(where:{ $0.isVisible && $0.canBecomeMain && !($0 is NSPanel) }),
+                  window.contentView != nil, let r = current, r.summary.decision == "Masked", r.preview != nil else {
+                throw FilterError.message("Workbench did not display the imported portrait.")
+            }
+            try pretty(["window":window.title,"file":r.summary.file,"decision":r.summary.decision]).write(to:report,atomically:true,encoding:.utf8)
+            NSApp.terminate(nil)
+        } catch { FileHandle.standardError.write(Data(error.localizedDescription.utf8)); exit(1) }
     }
     func open() {
         let p = NSOpenPanel(); p.allowsMultipleSelection = true; p.canChooseDirectories = false
@@ -46,7 +75,7 @@ import UniformTypeIdentifiers
                 for (i,item) in list.enumerated() {
                     try Task.checkCancellation()
                     progress = "\(i+1) of \(list.count) · \(item.0.lastPathComponent)"
-                    add(try await pipeline(item.0,settings:chosen,policy:policy,expected:item.1))
+                    add(try await pipeline(item.0,settings:chosen,policy:policy,expected:item.1,warmup:warmup))
                 }
             } catch is CancellationError {} catch { message = error.localizedDescription }
         }
@@ -68,7 +97,7 @@ import UniformTypeIdentifiers
                         for (i,sample) in photos.enumerated() {
                             try Task.checkCancellation()
                             progress = "\(profile.rawValue) · \(pass) · \(i+1)/\(photos.count)"
-                            let result = try await pipeline(sample.url,settings:config,policy:policy,expected:sample.expected(config.target))
+                            let result = try await pipeline(sample.url,settings:config,policy:policy,expected:sample.expected(config.target),warmup:warmup)
                             summaries.append(result.summary); add(result)
                         }
                         bench.append(benchmarkRow(profile:profile,pass:pass,results:summaries))
@@ -159,7 +188,7 @@ struct Studio: View {
                 Divider()
                 HStack {
                     if model.busy { ProgressView().controlSize(.small); Text(model.progress).lineLimit(1); Spacer(); Button("Cancel") { model.task?.cancel() } }
-                    else { Text(model.settings.target.rawValue); Text("·"); Text(model.settings.target == .skin ? "MediaPipe skin" : model.settings.profile.rawValue); Spacer(); Text("\(model.results.count) results") }
+                    else { if model.warming { ProgressView().controlSize(.small); Text("Warming models…") }; Text(model.settings.target.rawValue); Text("·"); Text(model.settings.target == .skin ? "MediaPipe skin" : model.settings.profile.rawValue); Spacer(); Text("\(model.results.count) results") }
                 }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,14).frame(height:33)
             }
         }
@@ -273,7 +302,14 @@ struct Comparison: View {
                 }
             }
             if model.busy { Text(model.progress).font(.caption) }
-            HStack { if !model.bench.isEmpty { Button("Save comparison…") {
+            HStack { if !model.busy, let best = model.bench.filter({ $0.pass == "Repeat" && $0.errors == 0 }).sorted(by: { a,b in
+                if a.expectedMatches != b.expectedMatches { return a.expectedMatches > b.expectedMatches }
+                if a.missed != b.missed { return a.missed < b.missed }
+                return a.medianMS < b.medianMS
+            }).first, let profile = Profile(rawValue:best.profile), model.settings.target != .skin {
+                Button("Use "+profile.rawValue) { model.settings.profile = profile; dismiss() }
+            }
+            if !model.bench.isEmpty { Button("Save comparison…") {
                 let p = NSSavePanel(); p.nameFieldStringValue = "filter-comparison.json"
                 if p.runModal() == .OK, let u = p.url { do { try pretty(model.bench).write(to:u,atomically:true,encoding:.utf8) } catch { model.message = error.localizedDescription } }
             } }; Spacer(); Button("Done") { dismiss() } }

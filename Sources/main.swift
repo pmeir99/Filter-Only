@@ -19,7 +19,13 @@ struct FilterStudio: App {
     @NSApplicationDelegateAdaptor(StudioDelegate.self) var delegate
     @StateObject var model = Workbench()
     var body: some Scene {
-        Window("Filter Only",id:"studio") { Studio(model:model).task { if model.autoConfig { model.checkConfig(quiet:true) } } }
+        Window("Filter Only",id:"studio") { Studio(model:model).task {
+            model.prepare(); if model.autoConfig { model.checkConfig(quiet:true) }
+            let args = CommandLine.arguments
+            if args.count == 3 && args[1] == "--verify-window" {
+                await model.verifyWindow(report:URL(fileURLWithPath:args[2]))
+            }
+        } }
             .defaultSize(width:1100,height:690)
             .commands {
                 CommandGroup(after:.appInfo) { Button("Check for app updates…") { model.checkApp() }.disabled(model.busy || model.updating)
@@ -78,6 +84,14 @@ func verifyBundle(_ output: URL) async throws {
     try FileManager.default.removeItem(at:invalid)
     if !faults.isEmpty { throw FilterError.message(faults.joined(separator:"\n")) }
     try await verifyTreatments(all,policy:policy)
+    if ProcessInfo.processInfo.environment["FILTER_TEST_UPDATES"] == "1", let previous = try await Updates.latest() {
+        let stage = workRoot.appendingPathComponent("signed-release")
+        try FileManager.default.createDirectory(at:stage,withIntermediateDirectories:true)
+        let verified = try await Updates.stageVerified(previous,in:stage)
+        guard FileManager.default.fileExists(atPath:verified.path) else { throw ScanFailure.unsupported }
+        let status = try await Policy.refresh()
+        try pretty(["verifiedRelease":previous.tag_name,"configuration":status]).write(to:output.appendingPathComponent("updates.json"),atomically:true,encoding:.utf8)
+    }
 }
 let args = CommandLine.arguments
 if args.count == 3 && args[1] == "--verify" {

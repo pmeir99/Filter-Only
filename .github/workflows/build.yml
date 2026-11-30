@@ -95,7 +95,8 @@ jobs:
           app="$RUNNER_TEMP/Relocated Filter/Filter Only.app"
           codesign --verify --deep --strict "$app"
           bash Tests/update_swap.sh "$app/Contents/Helpers/replace"
-          "$app/Contents/MacOS/FilterOnly" --verify dist/diagnostics
+          FILTER_TEST_UPDATES=1 "$app/Contents/MacOS/FilterOnly" --verify dist/diagnostics
+          "$app/Contents/MacOS/FilterOnly" --verify-window "$PWD/dist/diagnostics/window.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, Node 24
         if: always() && steps.claim.outputs.won == 'true'
         with: {name: diagnostics, path: dist/diagnostics, if-no-files-found: ignore}
@@ -109,6 +110,8 @@ jobs:
     permissions: {contents: write, actions: read, id-token: write, attestations: write, artifact-metadata: write}
     concurrency: {group: publish-filter-only, cancel-in-progress: false}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2, Node 24
         with: {name: Filter-Only, run-id: '${{ needs.coordinate.outputs.winner }}', github-token: '${{ github.token }}'}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -131,4 +134,16 @@ jobs:
           if [[ "$current" =~ ^v1\.0\.([0-9]+)$ && "${BASH_REMATCH[1]}" -gt "$GITHUB_RUN_NUMBER" ]]; then latest=false; fi
           if ! gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Filter Only $tag" --latest="$latest" --notes "Apple silicon · macOS 14 or newer. Unzip Filter-Only.zip and move Filter Only to Applications. The accompanying JSON files contain the sample results, execution times and signed build provenance." Filter-Only.zip provenance.json diagnostics/benchmark.json diagnostics/samples.json
+          fi
+          if [[ "$latest" == true ]]; then
+            report="$RUNNER_TEMP/benchmarks.md"
+            python3 Tools/benchmark_docs.py "$tag" diagnostics > "$report"
+            endpoint="repos/$GITHUB_REPOSITORY/contents/docs/benchmarks.md"
+            for attempt in 1 2 3; do
+              sha=$(gh api "$endpoint?ref=main" --jq .sha 2>/dev/null || true)
+              encoded=$(base64 -w0 "$report")
+              jq -n --arg body "$encoded" --arg sha "$sha" --arg tag "$tag" '{message:("Publish verified measurements for "+$tag),content:$body,branch:"main"} + (if $sha=="" then {} else {sha:$sha} end)' > "$RUNNER_TEMP/benchmark-update.json"
+              if gh api -X PUT "$endpoint" --input "$RUNNER_TEMP/benchmark-update.json" --silent; then break; fi
+              if [[ "$attempt" == 3 ]]; then exit 1; fi
+            done
           fi

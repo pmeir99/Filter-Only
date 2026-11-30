@@ -96,3 +96,11 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
     let result = mattes.isEmpty && faces.isEmpty ? nil : ConfirmedPeople(mattes:mattes,faces:faces)
     return (result,reasons.joined(separator:" · "))
 }
+
+/// Prime the same on-device kernels used by an import while the user chooses
+/// a file. A scan that arrives early records its wait in its own wall clock.
+func warmModels(_ settings: Settings, policy: Policy) throws {
+    let field = CIImage(color:CIColor(red:0.35,green:0.40,blue:0.44)).cropped(to:CGRect(x:0,y:0,width:320,height:256))
+    let image = try cg(field), trace = ScanTimings()
+    _ = try ScanTimings.recording(trace) { try detectFrame(image,size:field.extent.size,settings:settings,policy:policy,trace:trace) }
+}

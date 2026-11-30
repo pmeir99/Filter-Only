@@ -8,13 +8,19 @@ struct GitRelease: Decodable {
 }
 enum Updates {
     static let repo = "pmeir99/Filter-Only", bundleID = "com.pmeir99.filter-only"
-    static func check() async throws -> GitRelease? {
+    static func latest() async throws -> GitRelease? {
         let (data, response) = try await URLSession.shared.data(from: URL(string:"https://api.github.com/repos/" + repo + "/releases/latest")!)
         if (response as? HTTPURLResponse)?.statusCode == 404 { return nil }
         try success(response)
         let r = try JSONDecoder().decode(GitRelease.self,from:data)
+        guard !r.draft, !r.prerelease, r.tag_name.range(of:"^v1[.]0[.][0-9]+$",options:.regularExpression) != nil else {
+            throw FilterError.message("Unexpected release metadata.")
+        }
+        return r
+    }
+    static func check() async throws -> GitRelease? {
         let current = Int(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "") ?? 0
-        guard !r.draft, !r.prerelease, r.tag_name.hasPrefix("v1.0."), let number = Int(r.tag_name.dropFirst(5)), number > current else { return nil }
+        guard let r = try await latest(), let number = Int(r.tag_name.dropFirst(5)), number > current else { return nil }
         return r
     }
     static func success(_ r: URLResponse) throws {
@@ -39,26 +45,31 @@ enum Updates {
         try p.run(); p.waitUntilExit()
         guard p.terminationStatus == 0 else { throw FilterError.message("Update verification failed at " + cmd.lastPathComponent + ".") }
     }
+    static func stageVerified(_ release: GitRelease, in stage: URL) async throws -> URL {
+        let archive = stage.appendingPathComponent("Filter-Only.zip"), proof = stage.appendingPathComponent("provenance.json")
+        try await fetch("Filter-Only.zip", from:release,to:archive)
+        try await fetch("provenance.json", from:release,to:proof)
+        let helpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers")
+        try run(helpers.appendingPathComponent("gh"),["attestation","verify",archive.path,"-R",repo,
+                "--bundle",proof.path,"--custom-trusted-root",Bundle.main.resourceURL!.appendingPathComponent("trusted_root.jsonl").path,
+                "--cert-identity","https://github.com/" + repo + "/.github/workflows/build.yml@refs/heads/main","--deny-self-hosted-runners"])
+        try run(URL(fileURLWithPath:"/usr/bin/ditto"),["-x","-k",archive.path,stage.path])
+        let fresh = stage.appendingPathComponent("Filter Only.app")
+        try run(URL(fileURLWithPath:"/usr/bin/codesign"),["--verify","--deep","--strict",fresh.path])
+        guard let b = Bundle(url:fresh), b.bundleIdentifier == bundleID,
+              release.tag_name == "v1.0." + (b.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "") else {
+            throw FilterError.message("Release version or app identity does not match.")
+        }
+        return fresh
+    }
     static func install(_ release: GitRelease) async throws {
         let fm = FileManager.default, app = Bundle.main.bundleURL, token = UUID().uuidString
         let parent = app.deletingLastPathComponent(), stage = parent.appendingPathComponent(".FilterOnly-update-" + token)
         do { try fm.createDirectory(at:stage,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700]) }
         catch { throw FilterError.message("Move Filter Only to a writable Applications folder and try again.") }
         do {
-            let archive = stage.appendingPathComponent("Filter-Only.zip"), proof = stage.appendingPathComponent("provenance.json")
-            try await fetch("Filter-Only.zip", from:release,to:archive)
-            try await fetch("provenance.json", from:release,to:proof)
+            let fresh = try await stageVerified(release,in:stage)
             let helpers = app.appendingPathComponent("Contents/Helpers")
-            try run(helpers.appendingPathComponent("gh"),["attestation","verify",archive.path,"-R",repo,
-                    "--bundle",proof.path,"--custom-trusted-root",Bundle.main.resourceURL!.appendingPathComponent("trusted_root.jsonl").path,
-                    "--cert-identity","https://github.com/" + repo + "/.github/workflows/build.yml@refs/heads/main","--deny-self-hosted-runners"])
-            try run(URL(fileURLWithPath:"/usr/bin/ditto"),["-x","-k",archive.path,stage.path])
-            let fresh = stage.appendingPathComponent("Filter Only.app")
-            try run(URL(fileURLWithPath:"/usr/bin/codesign"),["--verify","--deep","--strict",fresh.path])
-            guard let b = Bundle(url:fresh), b.bundleIdentifier == bundleID,
-                  release.tag_name == "v1.0." + (b.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "") else {
-                throw FilterError.message("Release version or app identity does not match.")
-            }
             let helper = stage.appendingPathComponent("replace")
             try fm.copyItem(at:helpers.appendingPathComponent("replace"),to:helper)
             let proc = Process(); proc.executableURL = helper
