@@ -1,5 +1,9 @@
 # Video Filters (Beta)
 
+## Website video samples
+
+The offline gallery covers fast-start H.264 MP4, fragmented H.264 MP4 with an initialization segment and multiple media fragments, an H.264 MPEG transport-stream segment, VP8/VP9/AV1 WebM, and looping GIF, WebP and APNG. The MDN flower excerpt provides a filmed scene for checking a clear decision. Other frames earlier in the source video produced skin-like scores above the standalone confidence cutoff during testing, so flowers can still trigger a false skin mask. The controlled clips put a person in known frames to test cuts, timing and the mask itself. The packaged verifier reopens the exports. A streaming playlist URL or an encrypted stream requires a different input path. [MDN video example](https://interactive-examples.mdn.mozilla.net/pages/tabbed/video.html) · [W3C fragmented MP4 byte stream format](https://www.w3.org/TR/mse-byte-stream-format-isobmff/)
+
 ## Following a movie from import to export
 
 | Stage | What happens | Why |

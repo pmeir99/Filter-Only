@@ -2,19 +2,19 @@
 import subprocess
 
 
-def make_video_samples(out, ffmpeg, frames):
+def make_video_samples(out, ffmpeg, frames, flower):
     coffee, portrait, rocket = frames
     face = portrait.resize((256, 256))
 
-    def encode(path, pictures, fps, options=(), audio=False):
+    def encode(path, pictures, fps, options=(), audio=False, video_codec=None):
         args = [ffmpeg, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
                 "-s", "256x256", "-r", str(fps), "-i", "pipe:0"]
         if audio:
             args += ["-f", "lavfi", "-i", "sine=frequency=440:duration=0.4"]
         if path.suffix == ".webm":
-            args += ["-c:v", "libvpx-vp9", "-c:a", "libopus"]
+            args += ["-c:v", video_codec or "libvpx-vp9", "-c:a", "libopus"]
         else:
-            args += ["-c:v", "libx264", "-c:a", "aac"]
+            args += ["-c:v", video_codec or "libx264", "-c:a", "aac"]
         args += ["-pix_fmt", "yuv420p", *options, str(path)]
         subprocess.run(args, input=b"".join(im.tobytes() for im in pictures), check=True)
 
@@ -50,4 +50,35 @@ def make_video_samples(out, ffmpeg, frames):
     qa.mkdir(exist_ok=True)
     for rate, stem in [(24, "24"), (30, "30"), ("30000/1001", "2997")]:
         encode(qa / f"clear-{stem}.mp4", [rocket] * 6, rate)
-    return [motion, burst, variable]
+    # Use the same 1-second timeline to compare web delivery containers. Keep
+    # the fragmented MP4 initialization and media boxes together for offline use.
+    web_frames = [rocket, face, face, coffee]
+    web_labels = [False, True, True, False]
+    web = [
+        labeled("Web MP4 · fast start", "web-progressive.mp4", web_frames, web_labels, 4,
+                "A progressive H.264 download with the movie index before the video data.",
+                options=["-movflags", "+faststart"]),
+        labeled("Web player · fragmented MP4", "web-fragmented.mp4", web_frames, web_labels, 4,
+                "One initialization and two H.264 media fragments, as used in adaptive web players.",
+                options=["-g", "2", "-keyint_min", "2", "-sc_threshold", "0", "-bf", "0",
+                         "-movflags", "+empty_moov+default_base_moof+frag_keyframe"]),
+        labeled("HLS · transport-stream segment", "web-segment.ts", web_frames, web_labels, 4,
+                "A local H.264 MPEG-TS segment with its own keyframe and stream headers.",
+                options=["-g", "4", "-bf", "0", "-muxdelay", "0", "-muxpreload", "0"]),
+        labeled("WebM · muted VP8", "web-vp8.webm", web_frames, web_labels, 4,
+                "A silent VP8 WebM, like an inline autoplay clip.", video_codec="libvpx",
+                options=["-crf", "8", "-b:v", "2M"]),
+        labeled("WebM · AV1", "web-av1.webm", web_frames, web_labels, 4,
+                "An AV1 web clip decoded by the bundled offline helper.", video_codec="libaom-av1",
+                options=["-cpu-used", "8", "-crf", "23", "-b:v", "0"]),
+    ]
+    # Retain camera motion and audio in a real, short, all-clear web video.
+    name = "web-flower.mp4"
+    subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-ss", "2.66", "-i", str(flower), "-t", "1",
+                    "-map", "0:v:0", "-map", "0:a:0", "-vf", "fps=6,scale=480:270",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags",
+                    "+faststart", "-map_metadata", "-1", str(out / name)], check=True)
+    web.append(dict(name="Filmed web video · flowers", file=name, people=False, skin=False,
+                    note="Real outdoor motion and audio from the MDN flower sample. Every frame should stay clear.",
+                    expectedFrames=["Clear"] * 6))
+    return [motion, burst, variable, *web]

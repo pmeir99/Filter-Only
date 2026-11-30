@@ -302,6 +302,9 @@ struct Inspector: View {
                     LabeledContent("Preview adult score", value: assessment.score.formatted(.number.precision(.fractionLength(3))))
                     LabeledContent("Adult check", value: elapsed(assessment.ms))
                 }
+                if result.summary.settings.personDetails, result.preview != nil, let frame = result.firstFrame {
+                    PersonDetailsPanel(frame: frame)
+                }
                 LabeledContent("Configured treatment", value: result.summary.settings.style.rawValue)
                 LabeledContent("Format",value:result.summary.inputType)
                 if let video = result.summary.video {
@@ -366,6 +369,12 @@ struct Preferences: View {
                             }
                         }.pickerStyle(.menu).help("Larger YOLO26 models use more memory and processing time.")
                     }
+                }
+                Section("Person details (Beta)") {
+                    Toggle("Estimate age group and appearance", isOn: $model.settings.personDetails)
+                        .accessibilityIdentifier("personDetails")
+                    Text("Shows child/adult and male/female appearance estimates for detected people. Either estimate can be Unknown. Masking uses your usual settings.")
+                        .font(.callout).foregroundStyle(.secondary)
                 }
                 Section("Mask") {
                     Picker("Treatment",selection:$model.settings.style) { ForEach(Style.allCases,id:\.self) { Text($0.rawValue) } }
@@ -436,11 +445,16 @@ struct TraceView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var index = 1
     @State private var details = ""
+    @State private var loadedFrame: FrameRecord?
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
                 Text("Frame trace").font(.title2.bold()); Spacer()
                 Stepper("Frame \(index) of \(result.summary.frames)",value:$index,in:1...max(1,result.summary.frames))
+            }
+            if result.summary.settings.personDetails, let frame = loadedFrame, frame.index == index {
+                ScrollView { PersonDetailsPanel(frame: frame) }.frame(maxHeight: 135)
+                Divider()
             }
             ScrollView([.vertical,.horizontal]) {
                 Text(details).font(.system(.caption,design:.monospaced)).textSelection(.enabled)
@@ -453,10 +467,16 @@ struct TraceView: View {
         }.padding(20).frame(width:650,height:510)
         .task(id:index) {
             let i = index
-            let content = await Task.detached(priority:.userInitiated) { () -> String in
-                do { return pretty(try result.frame(at:i)) } catch { return error.localizedDescription }
+            let content = await Task.detached(priority:.userInitiated) { () -> (FrameRecord?, String) in
+                do {
+                    let frame = try result.frame(at: i)
+                    return (frame, pretty(frame))
+                } catch { return (nil, error.localizedDescription) }
             }.value
-            if !Task.isCancelled { details = content }
+            if !Task.isCancelled {
+                loadedFrame = content.0
+                details = content.1
+            }
         }
     }
 }

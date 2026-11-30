@@ -40,6 +40,11 @@ struct Policy: Codable, Equatable {
     let minimumSkinPixels: Int
     let unanchoredSkinSeed: Double?
     let adultThreshold, adultReviewFraction: Double?
+    let ageBoundaryMarginYears, ageGroupMinimumProbability, appearanceMinimumProbability, minimumFacePixels: Double?
+    var attributeAgeMargin: Double { ageBoundaryMarginYears ?? 5 }
+    var attributeAgeConfidence: Double { ageGroupMinimumProbability ?? 0.80 }
+    var attributeAppearanceConfidence: Double { appearanceMinimumProbability ?? 0.90 }
+    var attributeMinFacePixels: Double { minimumFacePixels ?? 32 }
     var standaloneSeed: Double { max(skinSeed,unanchoredSkinSeed ?? 0.95) }
     var adultCutoff: Double { adultThreshold ?? 0.5 }
     var reviewFraction: Double { adultReviewFraction ?? 0.5 }
@@ -50,7 +55,9 @@ struct Policy: Codable, Equatable {
         guard p.schema == 1, p.revision > 0, (0.05...0.95).contains(p.personConfidence),
               (0.5...0.99).contains(p.skinSeed), (0.2...p.skinSeed).contains(p.skinEdge),
               (1...1024).contains(p.minimumSkinPixels), (0.5...0.999).contains(p.unanchoredSkinSeed ?? 0.95),
-              (0.01...0.99).contains(p.adultCutoff), (0.05...1).contains(p.reviewFraction) else {
+              (0.01...0.99).contains(p.adultCutoff), (0.05...1).contains(p.reviewFraction),
+              (1...12).contains(p.attributeAgeMargin), (0.55...0.99).contains(p.attributeAgeConfidence),
+              (0.55...0.99).contains(p.attributeAppearanceConfidence), (16...96).contains(p.attributeMinFacePixels) else {
             throw FilterError.message("This configuration has unsupported values or requires a newer app.")
         }
         return p
@@ -102,6 +109,7 @@ struct Settings: Codable, Equatable {
         set { target = newValue ? .skin : (includeIsolatedSkin ? .both : .people) }
     }
     var nsfwBlock = true
+    var personDetails = false
     var style = Style.solid
     var shape = Shape.silhouette
     var strength = 0.35, pixelSize = 0.35, margin = 0.0
@@ -120,6 +128,7 @@ struct Settings: Codable, Equatable {
             includeIsolatedSkin = target == .both
         }
         nsfwBlock = try values.decodeIfPresent(Bool.self, forKey: .nsfwBlock) ?? true
+        personDetails = try values.decodeIfPresent(Bool.self, forKey: .personDetails) ?? false
         style = try values.decode(Style.self, forKey: .style)
         shape = try values.decode(Shape.self, forKey: .shape)
         strength = try values.decode(Double.self, forKey: .strength)

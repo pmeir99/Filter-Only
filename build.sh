@@ -16,12 +16,15 @@ mkdir -p "$contents/MacOS" "$contents/Helpers" "$resources"
 xcrun swiftc -O -whole-module-optimization -swift-version 5 Sources/*.swift Sources/Reference/*.swift -o "$contents/MacOS/FilterOnly"
 xcrun swiftc -O -parse-as-library Helpers/Replace.swift -o "$contents/Helpers/replace"
 python3 Tools/fetch.py "$cache"
-bash Tools/build-ffmpeg.sh "$cache/ffmpeg-9.1.tar.xz" "$contents/Helpers/ffmpeg"
+bash Tools/build-ffmpeg.sh "$cache/ffmpeg-9.1.tar.xz" "$cache/dav1d-1.5.4.tar.xz" "$contents/Helpers/ffmpeg"
 for name in yolo26{n,s,m,l,x}-seg; do
   unzip -oq "$cache/$name.zip" -d "$stage/$name"
   xcrun coremlcompiler compile "$stage/$name/$name.mlpackage" "$resources"
 done
 for model in "$cache/"*.mlmodel; do xcrun coremlcompiler compile "$model" "$resources"; done
+python3 Tools/convert_attributes.py "$cache/fastface-large128.onnx" "$stage/FaceAttributes.mlpackage"
+python3 Tests/check_attributes.py "$cache/fastface-large128.onnx" "$stage/FaceAttributes.mlpackage" "$cache"
+xcrun coremlcompiler compile "$stage/FaceAttributes.mlpackage" "$resources"
 python3 Tools/convert_skin.py "$cache/selfie.tflite" "$stage/SelfieSkin.mlpackage"
 python3 Tests/check_skin.py "$stage/SelfieSkin.mlpackage" "$cache"
 xcrun coremlcompiler compile "$stage/SelfieSkin.mlpackage" "$resources"

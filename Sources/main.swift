@@ -94,6 +94,10 @@ func verifyBundle(_ output: URL) async throws {
             try await verifyProtection(all, policy: policy, fixtures: URL(fileURLWithPath: fixtures),
                                        report: output.appendingPathComponent("protection-benchmark.json"))
         } catch { faults.append("Frame protection · " + error.localizedDescription) }
+        do {
+            try await verifyPersonDetails(all, policy: policy, fixtures: URL(fileURLWithPath: fixtures),
+                                          report: output.appendingPathComponent("person-details-benchmark.json"))
+        } catch { faults.append("Person details · " + error.localizedDescription) }
     }
     if !faults.isEmpty { throw FilterError.message(faults.joined(separator:"\n")) }
     let metadata = environment["FILTER_TEST_RELEASE_METADATA"].map { URL(fileURLWithPath: $0) }

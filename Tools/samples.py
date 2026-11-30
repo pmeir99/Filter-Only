@@ -70,6 +70,16 @@ for ext in ["gif","apng","tiff"]:
     if ext != "tiff": kwargs.update(duration=[150,440,220],loop=2)
     frames[0].save(out/("sequence."+ext),format={"gif":"GIF","apng":"PNG","tiff":"TIFF"}[ext], **kwargs)
     add("Mixed sequence · "+ext.upper(),"sequence."+ext,True,True,"The person appears only in frame two of three.")
+# Image-based loops use the same gallery and timeline tracing as videos.
+frames[0].save(out/"web-loop.webp", format="WEBP", save_all=True, append_images=frames[1:],
+               lossless=True, duration=[150, 440, 220], loop=2)
+add("Animated WebP · inline loop", "web-loop.webp", True, True,
+    "Three lossless frames with unequal delays. Only the middle frame contains a portrait.")
+small_loop = [frames[i].resize((128, 128), Image.Resampling.LANCZOS) for i in [2, 1, 2]]
+small_loop[0].save(out/"web-inline.gif", format="GIF", save_all=True, append_images=small_loop[1:],
+                   duration=[200, 400, 200], loop=0, disposal=2)
+add("GIF · small repeating thumbnail", "web-inline.gif", True, True,
+    "A 128 px repeating GIF with a portrait between two clear frames.")
 frames[0].save(out/"pages.pdf",save_all=True,append_images=[frames[1]],resolution=100)
 add("Two-page PDF","pages.pdf", True,True,"The second page contains the portrait.")
 frames[0].save(out/"icon.ico",sizes=[(32,32),(64,64),(128,128),(256,256)])
@@ -91,11 +101,11 @@ subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-y","-loglevel","error","-i",st
                 "-c:a","libopus",str(out/"mixed.webm")],check=True)
 add("WebM with audio","mixed.webm",True,True,"VP9 video and Opus audio, with a person only in the middle frame.")
 for case in cases:
-    if case["file"] in {"sequence.gif","sequence.apng","sequence.tiff","with-audio.mp4","mixed.webm"}:
+    if case["file"] in {"sequence.gif","sequence.apng","sequence.tiff","with-audio.mp4","mixed.webm","web-loop.webp","web-inline.gif"}:
         case["expectedFrames"] = ["Clear","Masked","Clear"]
     elif case["file"] == "pages.pdf":
         case["expectedFrames"] = ["Clear","Masked"]
     elif case["file"] == "icon.ico":
         case["expectedFrames"] = ["Clear"] * 4
-cases.extend(make_video_samples(out, imageio_ffmpeg.get_ffmpeg_exe(), frames))
+cases.extend(make_video_samples(out, imageio_ffmpeg.get_ffmpeg_exe(), frames, inputs/"mdn-flower.mp4"))
 (out/"index.json").write_text(json.dumps(cases,indent=2)+"\n")

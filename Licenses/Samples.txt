@@ -7,3 +7,5 @@ Right hand front: MixPG, Creative Commons Attribution 4.0 International.
 https://commons.wikimedia.org/wiki/File:Right_hand_front.jpg
 https://creativecommons.org/licenses/by/4.0/
 Sample derivatives resize, re-encode, rotate and combine these images for format and recognition testing.
+Flower video: CC0 footage from MDN Interactive Examples, excerpted for the offline video gallery.
+https://interactive-examples.mdn.mozilla.net/pages/tabbed/video.html

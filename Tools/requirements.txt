@@ -4,3 +4,7 @@ flatbuffers==25.12.19
 numpy==1.26.4
 Pillow==12.2.0
 imageio-ffmpeg==0.6.0
+meson==1.12.1
+ninja==1.13.2
+onnx==1.17.0
+onnxruntime==1.20.1

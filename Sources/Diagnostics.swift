@@ -23,6 +23,8 @@ struct FrameRecord: Codable {
     var sourceFrame: Int?
     var outputTimestampSeconds: Double?
     var adult: AdultScreening?
+    var personDetails: [PersonDetail]?
+    var personDetailsError: String?
 }
 
 struct AdultScreening: Codable {
@@ -45,6 +47,10 @@ final class ScanTimings {
     private(set) var phase = "analysis input"
     var stages = [Measurement](), models = [Measurement](), findings = [Finding]()
     var recognition: String?
+    var collectPersonDetails = false
+    var referenceFaces, referenceBodies, referenceStandaloneFaces: [CGRect]?
+    var personDetails: [PersonDetail]?
+    var personDetailsError: String?
     func next(_ name: String) {
         let now = clockMS()
         stages.append(Measurement(stage: phase, ms: now - started))

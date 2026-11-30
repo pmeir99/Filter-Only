@@ -62,6 +62,7 @@ final class Job {
     var preview: URL?
     var originalPreview: URL?
     private var expectedMaskOnOutput = false
+    private var detailCache: FaceAttributeCache?
     init(file: URL, settings: Settings, policy: Policy, expected: String?, movieProgress: MovieProgress?,
          overlapDetectors: Bool) throws {
         self.movieProgress = movieProgress
@@ -146,8 +147,10 @@ final class Job {
                         return
                     }
                 }
+                trace.collectPersonDetails = settings.personDetails
+                if settings.personDetails && time != nil && detailCache == nil { detailCache = FaceAttributeCache() }
                 let (people, explanation) = try detectFrame(thumbnail, size: size, settings: settings, policy: policy,
-                                                            trace: trace, overlapDetectors: overlapDetectors)
+                                                            trace: trace, overlapDetectors: overlapDetectors, detailCache: detailCache)
                 reason = explanation
                 if let people {
                     trace.next("full-resolution decode")
@@ -163,13 +166,15 @@ final class Job {
             trace.next("failed")
             try record(FrameRecord(index: index, width: Int(size.width), height: Int(size.height), timestampSeconds: time,
                                    decision: state, reason: reason, ms: clockMS()-started, stages: trace.stages, models: trace.models, findings: trace.findings,
-                                   sourceFrame: sourceFrame, outputTimestampSeconds: outputTime, adult: adult))
+                                   sourceFrame: sourceFrame, outputTimestampSeconds: outputTime, adult: adult,
+                               personDetails: trace.personDetails, personDetailsError: trace.personDetailsError))
             throw FilterError.message(reason)
         }
         trace.next("complete")
         try record(FrameRecord(index: index, width: Int(size.width), height: Int(size.height), timestampSeconds: time,
                                decision: state, reason: reason, ms: clockMS()-started, stages: trace.stages, models: trace.models, findings: trace.findings,
-                               sourceFrame: sourceFrame, outputTimestampSeconds: outputTime, adult: adult))
+                               sourceFrame: sourceFrame, outputTimestampSeconds: outputTime, adult: adult,
+                               personDetails: trace.personDetails, personDetailsError: trace.personDetailsError))
         if firstFrame?.index == index {
             let source = painted ?? CIImage(cgImage: thumbnail)
             let scale = min(1.0, 820 / max(source.extent.width,source.extent.height))

@@ -90,5 +90,25 @@
   "qa-seated.jpg": [
     "https://upload.wikimedia.org/wikipedia/commons/9/9e/Marconi%2C_Gaudenzio_%281841-1885%29_-_n._0354_-_Studie_van_een_mannelijk_naaktmodel%2C_zittend_met_het_hoofd_in_de_knie%C3%ABn%2C_van_opzij_gezien%2C_RP-F-2001-4-39.jpg",
     "012cc55ad1d6e6cdb1cf0bcba20ba7a273308324be59a0559632d97415bd6b9a"
+  ],
+  "qa-child.jpg": [
+    "https://upload.wikimedia.org/wikipedia/commons/1/1a/Shirley_1937_crop.jpg",
+    "5b5601e3e891b459f69bc4b950af159387e913e041056a98b9866e77fba93b47"
+  ],
+  "qa-adult.jpg": [
+    "https://upload.wikimedia.org/wikipedia/commons/thumb/d/dc/Buzz_Aldrin.jpg/960px-Buzz_Aldrin.jpg",
+    "d832d747b712e775083de39ed7077714d3aaffd1644e9955bf91c86d0be6469c"
+  ],
+  "fastface-large128.onnx": [
+    "https://huggingface.co/iFurySt/fastface/resolve/15240f03bb257385305e5985e04e6d2477a242fa/models/fastface-large-128/model_fp32.onnx",
+    "359532121277eed67423c91b1b68eb45fbb80e2f6172ce0605da423afc6dced8"
+  ],
+  "dav1d-1.5.4.tar.xz": [
+    "https://download.videolan.org/pub/videolan/dav1d/1.5.4/dav1d-1.5.4.tar.xz",
+    "686616b7c69eb88d44459391ab25cac13b6647a3b288835c5784e71c1514a5c5"
+  ],
+  "mdn-flower.mp4": [
+    "https://raw.githubusercontent.com/mdn/interactive-examples/9991b045e1561681d3ffc66215b92f68531ec97b/live-examples/media/cc0-videos/flower.mp4",
+    "0cd83d944a6ca7822b4a8306cecc60a36e859b041f6702c6a1ad9ead78924451"
   ]
 }

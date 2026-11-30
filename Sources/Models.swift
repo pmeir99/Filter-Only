@@ -96,11 +96,24 @@ private func predict(_ image: CGImage, name: String, edge: Int, letterbox: Bool,
     let (buffer, rect) = try ScanTimings.measure(name + " input") {
         try modelInput(image, edge: edge, letterbox: letterbox, orientation: orientation)
     }
+    return (try predict(buffer, name: name, model: model), rect)
+}
+
+func predict(_ buffer: CVPixelBuffer, name: String) throws -> MLFeatureProvider {
+    try predict(buffer, name: name, model: ModelStore.shared.get(name))
+}
+
+private func predict(_ buffer: CVPixelBuffer, name: String, model: SharedModel<MLModel>) throws -> MLFeatureProvider {
     let input = try MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: buffer)])
-    let output = try model.use { instance in
+    return try model.use { instance in
         try ScanTimings.measure(name + " inference") { try instance.prediction(from: input) }
     }
-    return (output, rect)
+}
+
+func faceAttributeInput(_ crop: CGImage) throws -> CVPixelBuffer {
+    try ScanTimings.measure("FaceAttributes input") {
+        try modelInput(crop, edge: 128, letterbox: false, orientation: .upright).0
+    }
 }
 
 private struct AdultScores {

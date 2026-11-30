@@ -14,6 +14,11 @@ struct PhotoCanvas: View {
                    let image = NSImage(contentsOf: url) {
                     Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
                         .accessibilityLabel(showingOriginal ? "Original preview" : "Filtered preview")
+                        .overlay {
+                            if !showingOriginal, let people = result.firstFrame?.personDetails, people.count > 1 {
+                                PersonMarkers(people: people)
+                            }
+                        }
                 } else {
                     ContentUnavailableView("Preview unavailable", systemImage: "photo.badge.exclamationmark")
                 }
