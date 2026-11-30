@@ -62,13 +62,19 @@ import UniformTypeIdentifiers
         do {
             let samples = try Sample.all()
             if compare { compareProfiles(samples); return }
-            runGallery(samples, warmup: warmup)
+            runGallery(samples.map { GalleryItem(url: $0.url, sample: $0, expected: $0.expected(settings.target)) }, warmup: warmup)
         } catch { message = error.localizedDescription }
     }
     func add(_ result: ResultFile) {
         results.append(result); selected = result.id
     }
     func run(_ list: [(URL,String?)]) {
+        if list.count > 1 {
+            runGallery(list.map { GalleryItem(url: $0.0, sample: nil, expected: $0.1) }, warmup: warmup)
+            return
+        }
+        guard !busy, !list.isEmpty else { return }
+        selected = nil
         scan(list.map { (url: $0.0, expected: $0.1, settings: settings) })
     }
     func compareVideo(_ result: ResultFile) {
@@ -171,11 +177,12 @@ struct Studio: View {
     @State private var showSettings = false
     @State private var showBench = false
     @State private var dragging = false
+    @State private var columns: NavigationSplitViewVisibility = .detailOnly
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             List(selection:$model.selected) {
                 if !model.gallery.isEmpty {
-                    Label("Sample gallery", systemImage: "square.grid.2x2").tag(model.galleryID)
+                    Label(model.galleryTitle, systemImage: "square.grid.2x2").tag(model.galleryID)
                 }
                 ForEach(model.results) { result in
                     VStack(alignment:.leading,spacing:4) {
@@ -195,16 +202,11 @@ struct Studio: View {
                     SampleGallery(model: model)
                 } else if let result = model.current {
                     HSplitView {
-                        VStack(spacing:12) {
-                            if let preview = result.preview, let image = NSImage(contentsOf:preview) {
-                                Image(nsImage:image).resizable().interpolation(.high).scaledToFit().padding(22)
-                            } else { Image(systemName:"exclamationmark.triangle").font(.largeTitle).foregroundStyle(.secondary) }
-                            if let out = result.output, result.summary.inputType.hasPrefix("Video") || result.summary.frames > 1 {
-                                Button("Open filtered file") { NSWorkspace.shared.open(out) }.padding(.bottom,12)
-                            }
-                        }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                        PhotoCanvas(result: result).id(result.id)
                         Inspector(result:result,model:model).frame(minWidth:250,idealWidth:290,maxWidth:380)
                     }
+                } else if model.busy {
+                    ProgressView(model.progress).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     VStack(spacing:18) {
                         Image(systemName:"photo.on.rectangle.angled").font(.system(size:52,weight:.light)).foregroundStyle(.teal)
@@ -249,6 +251,9 @@ struct Studio: View {
             }; return true
         }.overlay { if dragging { RoundedRectangle(cornerRadius:10).stroke(.teal,lineWidth:3).allowsHitTesting(false) } }
         .toolbar {
+            if model.selected != model.galleryID && !model.gallery.isEmpty {
+                Button { model.selected = model.galleryID } label: { Label(model.galleryTitle, systemImage: "square.grid.2x2") }
+            }
             Button { model.open() } label: { Label("Open files",systemImage:"plus") }.disabled(model.busy).keyboardShortcut("o")
             Menu { Button("Run all samples") { model.samples() }.disabled(model.busy)
                 Button("Compare filters on samples") { model.samples(compare:true); showBench = true }.disabled(model.busy)
@@ -279,6 +284,8 @@ struct Inspector: View {
                 }
                 Divider()
                 LabeledContent("Total",value:elapsed(result.summary.totalMS)).font(.headline)
+                LabeledContent("Target", value: result.summary.settings.target.rawValue)
+                LabeledContent("Configured treatment", value: result.summary.settings.style.rawValue)
                 LabeledContent("Format",value:result.summary.inputType)
                 if let video = result.summary.video {
                     LabeledContent("Video frames", value: "\(result.summary.frames) of \(video.sourceFrames) inspected")

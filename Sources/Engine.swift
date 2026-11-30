@@ -6,7 +6,7 @@ import Foundation
 struct ResultFile: Identifiable {
     let id = UUID()
     let summary: Summary
-    let output, preview: URL?
+    let output, preview, originalPreview: URL?
     let log: URL
     let firstFrame: FrameRecord?
     var input: URL { log.deletingLastPathComponent().appendingPathComponent("original").appendingPathComponent(summary.file) }
@@ -60,6 +60,7 @@ final class Job {
     var summary: Summary
     var firstFrame: FrameRecord?
     var preview: URL?
+    var originalPreview: URL?
     var previewIsMasked = false
     private var expectedMaskOnOutput = false
     init(file: URL, settings: Settings, policy: Policy, expected: String?, movieProgress: MovieProgress?,
@@ -125,6 +126,7 @@ final class Job {
                fullImage: () throws -> CIImage) throws -> CIImage? {
         let trace = ScanTimings(), started = clockMS(), index = summary.frames + 1
         let settings = summary.settings, policy = summary.policy
+        var unpainted: CIImage?
         var reason = "", painted: CIImage?, state = "Failed"
         do {
             try ScanTimings.recording(trace) {
@@ -134,6 +136,7 @@ final class Job {
                 if let people {
                     trace.next("full-resolution decode")
                     let original = try fullImage()
+                    unpainted = original
                     painted = try compose(original, people: people,
                                           opaqueJPEG: false, settings: settings.environment, trace: trace)
                 }
@@ -158,6 +161,16 @@ final class Job {
             if let png = context.pngRepresentation(of: image, format: .RGBA8, colorSpace: rgb) {
                 let url = folder.appendingPathComponent("preview.png"); try png.write(to: url); preview = url
                 previewIsMasked = painted != nil
+                originalPreview = url
+                if let unpainted, painted != nil {
+                    let before = unpainted.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+                    let originalURL = folder.appendingPathComponent("original-preview.png")
+                    originalPreview = nil
+                    if let bytes = context.pngRepresentation(of: before, format: .RGBA8, colorSpace: rgb) {
+                        try bytes.write(to: originalURL)
+                        originalPreview = originalURL
+                    }
+                }
             }
         }
         return painted
@@ -178,6 +191,7 @@ final class Job {
         }
         summary.totalMS = clockMS()-start
         return ResultFile(summary: summary, output: error == nil ? output : nil, preview: error == nil ? preview : nil,
+                          originalPreview: error == nil ? originalPreview : nil,
                           log: folder.appendingPathComponent("frames.jsonl"), firstFrame: firstFrame)
     }
 }

@@ -26,10 +26,25 @@ extension Workbench {
             guard let data = rep.representation(using: .png, properties: [:]) else { throw ScanFailure.unsupported }
             try data.write(to: directory.appendingPathComponent(name + ".png"))
         }
+        try checkpoint("opening duplicate imported photos")
+        guard let portrait = try Sample.all().first(where: { $0.file == "portrait.jpg" }) else { throw ScanFailure.unsupported }
+        run([(portrait.url, nil), (portrait.url, nil)])
+        try check(selected == galleryID && Set(gallery.map(\.id)).count == 2,
+                  "Repeated filenames lost their separate gallery slots")
+        try await waitForRun()
+        for item in gallery {
+            guard case let .finished(result, nil) = item.status,
+                  let before = result.originalPreview, let after = result.preview,
+                  let original = NSImage(contentsOf: before), let filtered = NSImage(contentsOf: after),
+                  original.size == filtered.size, original.size.width > 0,
+                  try Data(contentsOf: before) != Data(contentsOf: after) else {
+                throw FilterError.message("Imported masked photo has a visible tile or an invalid comparison")
+            }
+        }
         try checkpoint("opening the gallery")
         let files = try Sample.all().map(\.file)
         samples()
-        try check(selected == galleryID && gallery.map(\.id) == files, "The sample command did not immediately open the entire gallery")
+        try check(selected == galleryID && gallery.map(\.file) == files, "The sample command did not immediately open the entire gallery")
         task?.cancel()
         await task?.value
         try check(!busy && gallery.allSatisfy { if case .cancelled = $0.status { return true }; return false },
@@ -60,19 +75,19 @@ extension Workbench {
         }
         try check((2...4).contains(peak) && galleryVideoAdvanced, "Gallery did not run concurrently with live movie progress")
         try check(inspectedSelection != nil && selected == inspectedSelection, "A background result stole the selection")
-        try check(gallery.map(\.id) == files && galleryFinished == files.count, "Gallery order or count changed")
+        try check(gallery.map(\.file) == files && galleryFinished == files.count, "Gallery order or count changed")
         for item in gallery {
             guard case let .finished(r, image?) = item.status, image.width > 0, image.height > 0,
-                  r.preview != nil, r.output != nil, r.summary.file == item.id,
+                  r.preview != nil, r.output != nil, r.summary.file == item.file,
                   r.summary.decision == r.summary.expected, (r.summary.mismatchedFrames ?? []).isEmpty else {
-                throw FilterError.message("Incorrect sample or missing preloaded thumbnail for " + item.id)
+                throw FilterError.message("Incorrect sample or missing preloaded thumbnail for " + item.file)
             }
         }
         selected = galleryID
         try await Task.sleep(nanoseconds: 350_000_000)
         try checkpoint("capturing the sample gallery")
         try screenshot("sample-gallery")
-        guard let motion = gallery.first(where: { $0.id == "motion-60.mp4" })?.result else { throw ScanFailure.unsupported }
+        guard let motion = gallery.first(where: { $0.file == "motion-60.mp4" })?.result else { throw ScanFailure.unsupported }
         selected = motion.id
         try checkpoint("comparing full and fast movie progress")
         compareVideo(motion)
