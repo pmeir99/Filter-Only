@@ -51,13 +51,21 @@ let workRoot = FileManager.default.temporaryDirectory.appendingPathComponent("Fi
 final class Job {
     let folder: URL
     let records: FileHandle
+    let movieProgress: MovieProgress?
+    let overlapDetectors: Bool
+    private let mediaQueue = DispatchQueue(label: "com.pmeir99.filter-only.media", qos: .userInitiated)
+    private let cancellationLock = NSLock()
+    private var cancelled = false
     let start = clockMS()
     var summary: Summary
     var firstFrame: FrameRecord?
     var preview: URL?
     var previewIsMasked = false
     private var expectedMaskOnOutput = false
-    init(file: URL, settings: Settings, policy: Policy, expected: String?) throws {
+    init(file: URL, settings: Settings, policy: Policy, expected: String?, movieProgress: MovieProgress?,
+         overlapDetectors: Bool) throws {
+        self.movieProgress = movieProgress
+        self.overlapDetectors = overlapDetectors
         folder = workRoot.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let log = folder.appendingPathComponent("frames.jsonl")
@@ -66,6 +74,26 @@ final class Job {
         if expected != nil, let labels = (try? Sample.all())?.first(where:{ $0.file == file.lastPathComponent })?.expectedFrames {
             summary.expectedFrames = labels; summary.mismatchedFrames = []
         }
+    }
+    /// Vision and the codecs can wait for their own dispatch work. Suspend the
+    /// caller while a regular dispatch worker runs this file's synchronous pass.
+    func onMediaQueue<T>(_ work: @escaping () throws -> T) async throws -> T {
+        try Task.checkCancellation()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                mediaQueue.async {
+                    continuation.resume(with: Result {
+                        try self.checkCancellation()
+                        return try autoreleasepool(invoking: work)
+                    })
+                }
+            }
+        } onCancel: {
+            self.cancellationLock.withLock { self.cancelled = true }
+        }
+    }
+    func checkCancellation() throws {
+        if cancellationLock.withLock({ cancelled }) { throw CancellationError() }
     }
     func time<T>(_ stage: String, _ work: () throws -> T) rethrows -> T {
         let t = clockMS()
@@ -100,7 +128,8 @@ final class Job {
         var reason = "", painted: CIImage?, state = "Failed"
         do {
             try ScanTimings.recording(trace) {
-                let (people, explanation) = try detectFrame(thumbnail,size:size,settings:settings,policy:policy,trace:trace)
+                let (people, explanation) = try detectFrame(thumbnail, size: size, settings: settings, policy: policy,
+                                                            trace: trace, overlapDetectors: overlapDetectors)
                 reason = explanation
                 if let people {
                     trace.next("full-resolution decode")
@@ -153,8 +182,15 @@ final class Job {
     }
 }
 
-func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? = nil, warmup: Task<Void, Never>? = nil) async throws -> ResultFile {
-    let job = try Job(file: url, settings: settings, policy: policy, expected: expected)
+func isMovieInput(_ url: URL) -> Bool {
+    let ext = url.pathExtension.lowercased()
+    return ExtraMedia.movies.contains(ext) || ext == "m4v" || UTType(filenameExtension: ext)?.conforms(to: .movie) == true
+}
+
+func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? = nil, warmup: Task<Void, Never>? = nil,
+              movieProgress: MovieProgress? = nil, overlapDetectors: Bool = true) async throws -> ResultFile {
+    let job = try Job(file: url, settings: settings, policy: policy, expected: expected,
+                      movieProgress: movieProgress, overlapDetectors: overlapDetectors)
     do {
         try Task.checkCancellation()
         let originals = job.folder.appendingPathComponent("original")
@@ -165,32 +201,45 @@ func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? 
             let t = clockMS(); await warmup.value
             job.summary.stages.append(Measurement(stage:"Wait for model warmup",ms:clockMS()-t))
         }
+        try Task.checkCancellation()
         let mediaType = UTType(filenameExtension: url.pathExtension)
         let out: URL
         let ext = url.pathExtension.lowercased()
         if ExtraMedia.movies.contains(ext) || ExtraMedia.stills.contains(ext) {
             let video = ExtraMedia.movies.contains(ext), start = clockMS()
             job.summary.inputType = (video ? "Video / " : "Image / ") + ext.uppercased() + " (FFmpeg)"
-            let decoded = try await ExtraMedia.decode(input,folder:job.folder,video:video)
+            let decoded = try await ExtraMedia.decode(input,folder:job.folder,video:video,progress:movieProgress)
             defer { try? FileManager.default.removeItem(at:decoded) }
             job.summary.stages.append(Measurement(stage:"Decode with FFmpeg 9.1",ms:clockMS()-start))
-            out = video ? try await movie(decoded,job:job,originalFile:input) : try rasters(decoded,job:job,original:input)
-        } else if mediaType?.conforms(to: .movie) == true || ext == "m4v" {
+            if video { out = try await movie(decoded, job: job, originalFile: input) }
+            else { out = try await job.onMediaQueue { try rasters(decoded, job: job, original: input) } }
+        } else if isMovieInput(url) {
             job.summary.inputType = "Video / " + ext.uppercased()
             out = try await movie(input, job: job)
         } else if mediaType?.conforms(to: .audio) == true {
             throw FilterError.message("This audio file has no supported visual track. Open its artwork as an image.")
         } else if ["svg","svgz"].contains(ext) {
             job.summary.inputType = ext.uppercased()
-            let rendered = try job.time("Rasterize SVG") { try renderSVG(input, folder: job.folder) }
-            out = try rasters(rendered, job: job, original: input)
+            out = try await job.onMediaQueue {
+                let rendered = try job.time("Rasterize SVG") { try renderSVG(input, folder: job.folder) }
+                return try rasters(rendered, job: job, original: input)
+            }
         } else if mediaType == .pdf || (try? prefix(input, length: 5)) == Data("%PDF-".utf8) {
-            out = try pdf(input, job: job)
-        } else { out = try rasters(input, job: job, original: input) }
+            out = try await job.onMediaQueue { try pdf(input, job: job) }
+        } else { out = try await job.onMediaQueue { try rasters(input, job: job, original: input) } }
         try Task.checkCancellation()
         job.summary.outputType = out.pathExtension.uppercased()
-        return job.finish(output: out, error: nil)
-    } catch { return job.finish(output: nil, error: error) }
+        let result = job.finish(output: out, error: nil)
+        movieProgress?.stage(.complete, fraction: 1)
+        return result
+    } catch {
+        if error is CancellationError || Task.isCancelled {
+            try? job.records.close()
+            try? FileManager.default.removeItem(at: job.folder)
+            throw CancellationError()
+        }
+        return job.finish(output: nil, error: error)
+    }
 }
 
 func prefix(_ url: URL, length: Int) throws -> Data {

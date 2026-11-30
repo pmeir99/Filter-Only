@@ -46,7 +46,7 @@ func rasters(_ url: URL, job: Job, original: URL) throws -> URL {
         CGImageDestinationAddImage(destination!, try cg(frame), p as CFDictionary)
     }
     for index in 0..<count {
-        try Task.checkCancellation()
+        try job.checkCancellation()
         try autoreleasepool {
             let p = properties(src,index)
             let w = p[kCGImagePropertyPixelWidth as String] as? Int ?? 0, h = p[kCGImagePropertyPixelHeight as String] as? Int ?? 0
@@ -129,7 +129,7 @@ func pdf(_ url: URL, job: Job) throws -> URL {
         writer!.draw(image,in:media); writer!.endPDFPage()
     }
     for i in 1...doc.numberOfPages {
-        try Task.checkCancellation()
+        try job.checkCancellation()
         try autoreleasepool {
             let (thumb,media) = try job.time("Rasterize PDF page") { try page(i,scale:1) }
             let paint = try job.frame(thumb,size:CGSize(width:ceil(media.width*2),height:ceil(media.height*2))) { CIImage(cgImage:try page(i,scale:2).0) }

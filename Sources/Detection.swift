@@ -12,11 +12,12 @@ private final class SkinPass {
     }
 }
 
-func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Policy, trace: ScanTimings) throws -> (ConfirmedPeople?,String) {
+func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Policy, trace: ScanTimings,
+                 overlapDetectors: Bool = true) throws -> (ConfirmedPeople?,String) {
     let skinPass = SkinPass(), group = DispatchGroup()
-    if settings.target == .both {
+    if settings.target == .both && overlapDetectors {
         DispatchQueue.global(qos:.userInitiated).async(group:group) { skinPass.run(image,policy) }
-    } else if settings.target == .skin { skinPass.run(image,policy) }
+    } else if settings.target != .people { skinPass.run(image,policy) }
     defer { group.wait() }
     let edge = Int(max(size.width,size.height))
     var people: ConfirmedPeople?, reasons = [String]()

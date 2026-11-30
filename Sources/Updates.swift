@@ -8,11 +8,18 @@ struct GitRelease: Decodable {
 }
 enum Updates {
     static let repo = "pmeir99/Filter-Only", bundleID = "com.pmeir99.filter-only"
-    static func latest() async throws -> GitRelease? {
+    static func latest(metadataOnRateLimit: URL? = nil) async throws -> GitRelease? {
         let (data, response) = try await URLSession.shared.data(from: URL(string:"https://api.github.com/repos/" + repo + "/releases/latest")!)
         if (response as? HTTPURLResponse)?.statusCode == 404 { return nil }
-        try success(response)
-        let r = try JSONDecoder().decode(GitRelease.self,from:data)
+        let metadata: Data
+        if let fallback = metadataOnRateLimit,
+           let status = (response as? HTTPURLResponse)?.statusCode, [403, 429].contains(status) {
+            metadata = try Data(contentsOf: fallback)
+        } else {
+            try success(response)
+            metadata = data
+        }
+        let r = try JSONDecoder().decode(GitRelease.self,from:metadata)
         guard !r.draft, !r.prerelease, r.tag_name.range(of:"^v1[.]0[.][0-9]+$",options:.regularExpression) != nil else {
             throw FilterError.message("Unexpected release metadata.")
         }
@@ -24,7 +31,7 @@ enum Updates {
         return r
     }
     static func success(_ r: URLResponse) throws {
-        guard (r as? HTTPURLResponse)?.statusCode == 200 else { throw FilterError.message("GitHub returned HTTP \((r as? HTTPURLResponse)?.statusCode ?? 0).") }
+        guard (r as? HTTPURLResponse)?.statusCode == 200 else { throw FilterError.message("\(r.url?.host ?? "GitHub") returned HTTP \((r as? HTTPURLResponse)?.statusCode ?? 0).") }
     }
     static func fetch(_ name: String, from release: GitRelease, to dest: URL) async throws {
         let expected = "https://github.com/" + repo + "/releases/download/" + release.tag_name + "/" + name

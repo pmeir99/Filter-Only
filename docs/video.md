@@ -25,6 +25,12 @@ Choose **Compare full rate and fast** on an imported movie. Both runs use the sa
 | `frames[].sourceFrame`, `timestampSeconds`, `outputTimestampSeconds` | One-based source index, source presentation time and intended output time. The trace index counts inspected pictures. Gallery labels refer to source frame indices. |
 | `summary.totalMS`, `stages`, `models` | File wall time, accumulated file stages and per-model totals. Parallel skin and people timings overlap. Use wall time for speed comparisons. |
 
+### Progress while a movie is running
+
+The footer shows progress for an open file, rerun or comparison pass. Each active sample movie has its own bar in the gallery. Filtering advances when a source picture has been inspected and written if needed, or omitted by the 30 fps cap. The numerator is the covered source presentation time relative to the start of the visual track. The denominator is that track's duration. Variable-rate and sparse inputs therefore use the same scale. The approximate time left appears after two seconds when enough of the scan has completed to estimate throughput.
+
+For extra containers, FFmpeg reports its decoded media time. When the container supplies a duration the decoding stage also has a percentage. Clear-prefix replay counts written frames, and audio export uses the export session's own progress. Preparation and encoder finalization show an activity bar when their duration is unknown. A scan can reach 100% before its output is ready to open. Each comparison pass starts its own counters. [Progress implementation](../Sources/MovieProgress.swift)
+
 ## Release evidence and decision log
 
 | Decision | Fixture and pass condition |

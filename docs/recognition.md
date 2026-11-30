@@ -25,3 +25,5 @@ The highest working raster limit is 80 megapixels per frame. Static SVGs are ras
 [Google skin model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Multiclass%20Segmentation.pdf) · [Ultralytics Core ML outputs](https://docs.ultralytics.com/integrations/coreml/) · [Apple Vision](https://developer.apple.com/documentation/vision/vngeneratepersonsegmentationrequest)
 
 The video guide describes frame selection, model input buffer reuse, per-frame evidence, release comparisons and candidate accuracy experiments. [Video filtration and tuning](video.md)
+
+The gallery processes up to four files concurrently. Image and PDF scans, movie frame loops and synchronous Vision calls run on a dispatch queue per file. This lets the Swift tasks suspend while Vision schedules its own work. Each gallery worker runs its selected detectors in sequence. Different files can use different models at the same time, and each shared model handles one synchronous prediction at a time. Single-file runs can overlap their people and skin detectors. Profile comparisons process their inputs sequentially to keep measurements comparable.

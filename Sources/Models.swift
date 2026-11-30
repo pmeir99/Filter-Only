@@ -8,9 +8,20 @@ let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 let context = CIContext(options: [.cacheIntermediates: false])
 let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
 
+/// A gallery can decode and prepare several files at once. Synchronous
+/// predictions on the same shared model instance take turns.
+final class SharedModel<Model> {
+    private let model: Model
+    private let lock = NSLock()
+    init(_ model: Model) { self.model = model }
+    func use<T>(_ work: (Model) throws -> T) rethrows -> T {
+        try lock.withLock { try work(model) }
+    }
+}
+
 private final class ModelStore {
     static let shared = ModelStore()
-    private var models = [String: MLModel]()
+    private var models = [String: SharedModel<MLModel>]()
     private var inputPools = [Int: CVPixelBufferPool]()
     private let lock = NSLock()
 
@@ -33,14 +44,14 @@ private final class ModelStore {
               let result else { throw ScanFailure.unsupported }
         return result
     }
-    func get(_ name: String) throws -> MLModel {
+    func get(_ name: String) throws -> SharedModel<MLModel> {
         lock.lock(); defer { lock.unlock() }
         if let model = models[name] { return model }
         guard let url = Bundle.main.url(forResource: name, withExtension: "mlmodelc") else {
             throw FilterError.message("Missing compiled model " + name)
         }
         let config = MLModelConfiguration(); config.computeUnits = .all
-        let model = try ScanTimings.measure("Load " + name) { try MLModel(contentsOf: url, configuration: config) }
+        let model = try ScanTimings.measure("Load " + name) { SharedModel(try MLModel(contentsOf: url, configuration: config)) }
         models[name] = model
         return model
     }
@@ -68,7 +79,10 @@ private func predict(_ image: CGImage, name: String, edge: Int, letterbox: Bool)
     let model = try ModelStore.shared.get(name)
     let (buffer, rect) = try ScanTimings.measure(name + " input") { try modelInput(image, edge: edge, letterbox: letterbox) }
     let input = try MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: buffer)])
-    return (try ScanTimings.measure(name + " inference") { try model.prediction(from: input) }, rect)
+    let output = try model.use { instance in
+        try ScanTimings.measure(name + " inference") { try instance.prediction(from: input) }
+    }
+    return (output, rect)
 }
 
 /// Core ML outputs may be strided or half precision. Convert the prototype bank

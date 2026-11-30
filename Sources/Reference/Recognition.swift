@@ -3,13 +3,13 @@ import CoreML
 import Foundation
 import Vision
 
-func bundledModel(_ name: String) -> VNCoreMLModel? {
+func bundledModel(_ name: String) -> SharedModel<VNCoreMLModel>? {
     let resources = Bundle.main.resourceURL!
     let configuration = MLModelConfiguration()
     configuration.computeUnits = .all
     guard let compiled = try? MLModel(contentsOf:resources.appendingPathComponent(name+".mlmodelc"),
                                       configuration:configuration) else { return nil }
-    return try? VNCoreMLModel(for:compiled)
+    return try? SharedModel(VNCoreMLModel(for:compiled))
 }
 
 let objectDetector = bundledModel("YOLOv3Int8LUT")
@@ -23,9 +23,12 @@ enum SemanticPeople {
 
     static func mask(_ image: CGImage) throws -> CVPixelBuffer {
         guard let model else { throw ScanFailure.unsupported }
-        let request = VNCoreMLRequest(model: model)
-        request.imageCropAndScaleOption = .scaleFill
-        try ScanTimings.measure("DeepLabV3 FP16") { try VNImageRequestHandler(cgImage: image, options: [:]).perform([request]) }
+        let request = try model.use { instance in
+            let request = VNCoreMLRequest(model: instance)
+            request.imageCropAndScaleOption = .scaleFill
+            try ScanTimings.measure("DeepLabV3 FP16") { try VNImageRequestHandler(cgImage: image, options: [:]).perform([request]) }
+            return request
+        }
         guard let result = request.results?.first as? VNCoreMLFeatureValueObservation,
               let labels = result.featureValue.multiArrayValue,
               labels.shape.count >= 2, labels.shape.dropLast(2).allSatisfy({ $0.intValue == 1 }) else {
@@ -93,9 +96,12 @@ func recognitionRaster(_ image: CGImage) throws -> CGImage {
 
 func objectPeople(_ image: CGImage) throws -> [PersonAnchor] {
     guard let objectDetector else { throw ScanFailure.unsupported }
-    let objects = VNCoreMLRequest(model:objectDetector)
-    objects.imageCropAndScaleOption = .scaleFit
-    try ScanTimings.measure("YOLOv3 INT8 LUT") { try VNImageRequestHandler(cgImage:image,options:[:]).perform([objects]) }
+    let objects = try objectDetector.use { instance in
+        let request = VNCoreMLRequest(model: instance)
+        request.imageCropAndScaleOption = .scaleFit
+        try ScanTimings.measure("YOLOv3 INT8 LUT") { try VNImageRequestHandler(cgImage:image,options:[:]).perform([request]) }
+        return request
+    }
     return (objects.results as? [VNRecognizedObjectObservation] ?? []).compactMap { object in
         guard let label = object.labels.first, label.identifier == "person", label.confidence >= 0.35 else { return nil }
         return PersonAnchor(box:object.boundingBox,isFace:false,objectScore:label.confidence)
