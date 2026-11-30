@@ -13,7 +13,7 @@ Filter Only is a native macOS workbench for filtering photos, animations, docume
 
 ## Sample tests and benchmarks
 
-**Sample tests → Run all samples** includes NASA portraits, a hand close-up, multiple people, a thumbnail, an EXIF-rotated photo, warm-colored merchandise, transparency, SVG artwork, a photo embedded in SVG, multi-frame files, a two-page PDF and a movie with audio. The built-in gallery works offline. Each result shows the expected decision, actual decision and any mismatch.
+**Sample tests → Run all samples** includes NASA portraits, a hand close-up, multiple people, a thumbnail, an EXIF-rotated photo, warm-colored merchandise, transparency, SVG artwork, a photo embedded in SVG, multi-frame files, a two-page PDF and MP4 and WebM movies with audio. The built-in gallery works offline. Each result shows the expected decision, actual decision and any mismatch.
 
 **Compare filters on samples** runs the same eight still images twice per profile. It reports median and p95 end-to-end times, misses, false masks and processing failures. The second pass reuses loaded models. A first pass in an existing session can already be warm. Every test performs real inference. For cold-start comparisons, launch a fresh app. Each release includes the same measurements from its actual build Mac. [Recognition and benchmark methodology](docs/recognition.md)
 
@@ -25,7 +25,7 @@ Choose **Refresh configuration** to fetch the small declarative [filter configur
 
 ## Build and verify
 
-On an Apple silicon Mac with Xcode command line tools and Python 3.12, create a virtual environment, install `Tools/requirements.txt`, and run `bash build.sh`. Build-time downloads are pinned by SHA-256. The app bundles its compiled models, sample files, SVG rasterizer and update verifier. To run the same end-to-end checks as CI, use:
+On an Apple silicon Mac with Xcode command line tools and Python 3.12, create a virtual environment, install `Tools/requirements.txt`, and run `bash build.sh`. Build-time downloads are pinned by SHA-256. The app bundles its compiled models, sample files, SVG rasterizer, FFmpeg 9.1 local codecs and update verifier. To run the same end-to-end checks as CI, use:
 
 ```sh
 "dist/Filter Only.app/Contents/MacOS/FilterOnly" --verify dist/diagnostics

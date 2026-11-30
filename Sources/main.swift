@@ -39,17 +39,17 @@ func verifyBundle(_ output: URL) async throws {
         try r.exportReport(to:output.appendingPathComponent(s.file+".json"))
         print(s.file,r.summary.decision,r.summary.totalMS,r.summary.reason)
         if r.summary.decision == "Failed" { faults.append(s.file + ": " + r.summary.reason) }
-        if ["portrait.jpg","palm.png","thumbnail.png","icon.ico","alpha.png","rocket.bmp","embedded.svg","sequence.gif","sequence.apng","sequence.tiff","pages.pdf","with-audio.mp4"].contains(s.file),
+        if ["portrait.jpg","palm.png","thumbnail.png","icon.ico","alpha.png","rocket.bmp","embedded.svg","sequence.gif","sequence.apng","sequence.tiff","pages.pdf","with-audio.mp4","mixed.webm"].contains(s.file),
            r.summary.expected != r.summary.decision { faults.append("Unexpected decision for " + s.file) }
         if r.summary.decision == "Clear", let dest = r.output,
            try Data(contentsOf:dest) != Data(contentsOf:s.url) { faults.append("Clear bytes changed: " + s.file) }
-        if ["sequence.gif","sequence.apng","sequence.tiff","pages.pdf","with-audio.mp4"].contains(s.file) {
+        if ["sequence.gif","sequence.apng","sequence.tiff","pages.pdf","with-audio.mp4","mixed.webm"].contains(s.file) {
             let expected = s.file == "pages.pdf" ? 2 : 3
             if r.summary.frames != expected || r.summary.maskedFrames < 1 { faults.append("Missing page/frame: " + s.file) }
             if let url = r.output, s.file.hasPrefix("sequence"), let src = CGImageSourceCreateWithURL(url as CFURL,nil), CGImageSourceGetCount(src) != expected {
                 faults.append("Output frame count: " + s.file)
             }
-            if let url = r.output, s.file == "with-audio.mp4" {
+            if let url = r.output, ["with-audio.mp4","mixed.webm"].contains(s.file) {
                 let asset = AVURLAsset(url:url)
                 if try await asset.loadTracks(withMediaType:.audio).count != 1 { faults.append("Video lost audio.") }
                 let duration = try await asset.load(.duration)

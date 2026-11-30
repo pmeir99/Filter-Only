@@ -80,4 +80,9 @@ subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-y","-loglevel","error","-f","r
                 "-c:v","libx264","-pix_fmt","yuv420p","-c:a","aac","-t","1",str(movie)],
                input=b"".join(im.tobytes() for im in frames), check=True)
 add("Movie with audio","with-audio.mp4",True,True,"Three frames and a tone. The middle frame contains a person.")
+portrait.save(out/"portrait.qoi")
+add("QOI portrait","portrait.qoi",True,True,"Quite OK Image decoded by the bundled local codec helper.")
+subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-y","-loglevel","error","-i",str(movie),"-c:v","libvpx-vp9",
+                "-c:a","libopus",str(out/"mixed.webm")],check=True)
+add("WebM with audio","mixed.webm",True,True,"VP9 video and Opus audio, with a person only in the middle frame.")
 (out/"index.json").write_text(json.dumps(cases,indent=2)+"\n")

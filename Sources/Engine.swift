@@ -143,7 +143,16 @@ func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? 
         try job.time("Snapshot input") { try FileManager.default.copyItem(at: url, to: input) }
         let mediaType = UTType(filenameExtension: url.pathExtension)
         let out: URL
-        if mediaType?.conforms(to: .movie) == true || ["mkv","webm","m4v","ts","mts"].contains(url.pathExtension.lowercased()) {
+        let ext = url.pathExtension.lowercased()
+        if ExtraMedia.movies.contains(ext) || ExtraMedia.stills.contains(ext) {
+            let video = ExtraMedia.movies.contains(ext), start = clockMS()
+            let decoded = try await ExtraMedia.decode(input,folder:job.folder,video:video)
+            defer { try? FileManager.default.removeItem(at:decoded) }
+            job.summary.stages.append(Measurement(stage:"Decode with FFmpeg 9.1",ms:clockMS()-start))
+            let processed = video ? try await movie(decoded,job:job) : try rasters(decoded,job:job,original:input)
+            out = job.summary.maskedFrames == 0 ? input : processed
+            job.summary.inputType = (video ? "Video / " : "Image / ") + ext.uppercased() + " (FFmpeg)"
+        } else if mediaType?.conforms(to: .movie) == true || ext == "m4v" {
             out = try await movie(input, job: job)
         } else if mediaType?.conforms(to: .audio) == true {
             throw FilterError.message("This audio file has no supported visual track. Open its artwork as an image.")

@@ -50,5 +50,9 @@
   "YuNet.mlmodel": [
     "https://raw.githubusercontent.com/pmeir99/Mac-Proxy-Filter/c9cfda0ec07b2e6c468569142bc06301cabb4856/models/YuNet.mlmodel",
     "2c1df120804b0dd347f2b81ae457ec8560d62eacb73eae8a6c8ecec3e89bc986"
+  ],
+  "ffmpeg-9.1.tar.xz": [
+    "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+    "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
   ]
 }

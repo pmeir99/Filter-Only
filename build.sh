@@ -16,6 +16,7 @@ mkdir -p "$contents/MacOS" "$contents/Helpers" "$resources"
 xcrun swiftc -O -whole-module-optimization -swift-version 5 Sources/*.swift Sources/Reference/*.swift -o "$contents/MacOS/FilterOnly"
 xcrun swiftc -O -parse-as-library Helpers/Replace.swift -o "$contents/Helpers/replace"
 python3 Tools/fetch.py "$cache"
+bash Tools/build-ffmpeg.sh "$cache/ffmpeg-9.1.tar.xz" "$contents/Helpers/ffmpeg"
 for name in yolo26n-seg yolo26s-seg; do
   unzip -oq "$cache/$name.zip" -d "$stage/$name"
   xcrun coremlcompiler compile "$stage/$name/$name.mlpackage" "$resources"
