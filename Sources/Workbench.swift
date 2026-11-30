@@ -4,9 +4,15 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor final class Workbench: ObservableObject {
-    @Published var results = [ResultFile](), selected: UUID?, busy = false, progress = ""
+    @Published var results = [ResultFile]()
+    @Published var selected: UUID?
+    @Published var busy = false
+    @Published var progress = ""
     @Published var settings: Settings { didSet { if let d = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(d,forKey:"filter.settings") } } }
-    @Published var message: String?, release: GitRelease?, updating = false, bench = [BenchRow]()
+    @Published var message: String?
+    @Published var release: GitRelease?
+    @Published var updating = false
+    @Published var bench = [BenchRow]()
     @Published var autoConfig = UserDefaults.standard.bool(forKey:"filter.autoConfig") {
         didSet { UserDefaults.standard.set(autoConfig,forKey:"filter.autoConfig") }
     }
@@ -109,7 +115,9 @@ import UniformTypeIdentifiers
 private func elapsed(_ ms: Double) -> String { ms.formatted(.number.precision(.fractionLength(1))) + " ms" }
 struct Studio: View {
     @ObservedObject var model: Workbench
-    @State private var showSettings = false, showBench = false, dragging = false
+    @State private var showSettings = false
+    @State private var showBench = false
+    @State private var dragging = false
     var body: some View {
         NavigationSplitView {
             List(selection:$model.selected) {

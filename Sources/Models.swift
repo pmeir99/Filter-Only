@@ -56,16 +56,18 @@ private func predict(_ image: CGImage, name: String, edge: Int, letterbox: Bool)
 /// only after detecting a person; clear images never pay for mask decoding.
 private struct Tensor {
     let a: MLMultiArray
-    let dims, strides: [Int]
+    let strides: [Int]
+    let kind: MLMultiArrayDataType
+    let pointer: UnsafeMutableRawPointer
     init(_ a: MLMultiArray) throws {
         guard [.float16, .float32, .double].contains(a.dataType) else { throw FilterError.message("Unexpected model output type.") }
-        self.a = a; dims = a.shape.map(\.intValue); strides = a.strides.map(\.intValue)
+        self.a = a; kind = a.dataType; pointer = a.dataPointer; strides = a.strides.map(\.intValue)
     }
     @inline(__always) func value(_ offset: Int) -> Float {
-        switch a.dataType {
-        case .float32: return a.dataPointer.assumingMemoryBound(to: Float.self)[offset]
-        case .float16: return Float(a.dataPointer.assumingMemoryBound(to: Float16.self)[offset])
-        default: return Float(a.dataPointer.assumingMemoryBound(to: Double.self)[offset])
+        switch kind {
+        case .float32: return pointer.assumingMemoryBound(to: Float.self)[offset]
+        case .float16: return Float(pointer.assumingMemoryBound(to: Float16.self)[offset])
+        default: return Float(pointer.assumingMemoryBound(to: Double.self)[offset])
         }
     }
 }
@@ -89,18 +91,21 @@ func yolo(_ image: CGImage, profile: Profile, policy: Policy, trace: ScanTimings
         guard numbers.allSatisfy(\.isFinite), numbers[2] > numbers[0], numbers[3] > numbers[1] else { continue }
         let box = CGRect(x: numbers[0], y: numbers[1], width: numbers[2]-numbers[0], height: numbers[3]-numbers[1]).intersection(content)
         guard !box.isNull, !box.isEmpty else { continue }
-        if planes.isEmpty {
+        let bank = proto.kind == .float32 && proto.strides[3] == 1 && proto.strides[2] == 160 && proto.strides[1] == 25600
+            ? UnsafePointer(proto.pointer.assumingMemoryBound(to: Float.self)) : nil
+        if mask.isEmpty { mask = Data(count: w*h) }
+        if bank == nil && planes.isEmpty {
             planes = (0..<32).flatMap { c in (0..<25600).map { i in
                 proto.value(c * proto.strides[1] + (i / 160) * proto.strides[2] + (i % 160) * proto.strides[3])
             } }
-            mask = Data(count: w*h)
         }
         var logits = [Float](repeating: 0, count: 25600)
-        planes.withUnsafeBufferPointer { bank in
+        planes.withUnsafeBufferPointer { storage in
+            let start = bank ?? storage.baseAddress!
             logits.withUnsafeMutableBufferPointer { dst in
                 for c in 0..<32 {
                     var weight = field(6+c)
-                    vDSP_vsma(bank.baseAddress! + c*25600, 1, &weight, dst.baseAddress!, 1, dst.baseAddress!, 1, 25600)
+                    vDSP_vsma(start + c*25600, 1, &weight, dst.baseAddress!, 1, dst.baseAddress!, 1, 25600)
                 }
             }
         }

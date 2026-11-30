@@ -13,6 +13,8 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 rm -rf "$app"
 mkdir -p "$contents/MacOS" "$contents/Helpers" "$resources"
+xcrun swiftc -O -whole-module-optimization -swift-version 5 Sources/*.swift Sources/Reference/*.swift -o "$contents/MacOS/FilterOnly"
+xcrun swiftc -O -parse-as-library Helpers/Replace.swift -o "$contents/Helpers/replace"
 python3 Tools/fetch.py "$cache"
 for name in yolo26n-seg yolo26s-seg; do
   unzip -oq "$cache/$name.zip" -d "$stage/$name"
@@ -30,8 +32,6 @@ for helper in resvg gh; do
 done
 "$contents/Helpers/gh" attestation trusted-root > "$resources/trusted_root.jsonl"
 test -s "$resources/trusted_root.jsonl"
-xcrun swiftc -O -swift-version 5 Sources/*.swift Sources/Reference/*.swift -o "$contents/MacOS/FilterOnly"
-xcrun swiftc -O -parse-as-library Helpers/Replace.swift -o "$contents/Helpers/replace"
 xcrun swift Tools/icon.swift "$stage/icon.png"
 mkdir -p "$stage/FilterOnly.iconset"
 for size in 16 32 128 256 512; do
