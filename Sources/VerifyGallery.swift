@@ -1,0 +1,110 @@
+import AppKit
+
+extension Workbench {
+    /// Exercise the same actions as the gallery, inspector and movie comparison.
+    /// All media captured here are bundled test fixtures.
+    func verifyGalleryAndProgress(window: NSWindow, directory: URL) async throws {
+        func check(_ condition: Bool, _ reason: String) throws {
+            if !condition { throw FilterError.message(reason) }
+        }
+        func waitForRun(_ observe: () throws -> Void = {}) async throws {
+            let deadline = ProcessInfo.processInfo.systemUptime + 180
+            while busy {
+                try observe()
+                try check(ProcessInfo.processInfo.systemUptime < deadline, "Workbench batch timed out")
+                try await Task.sleep(nanoseconds: 10_000_000)
+            }
+        }
+        func screenshot(_ name: String) throws {
+            guard let view = window.contentView,
+                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw ScanFailure.unsupported }
+            view.displayIfNeeded()
+            view.cacheDisplay(in: view.bounds, to: rep)
+            guard let data = rep.representation(using: .png, properties: [:]) else { throw ScanFailure.unsupported }
+            try data.write(to: directory.appendingPathComponent(name + ".png"))
+        }
+        let files = try Sample.all().map(\.file)
+        samples()
+        try check(selected == galleryID && gallery.map(\.id) == files, "The sample command did not immediately open the entire gallery")
+        task?.cancel()
+        await task?.value
+        try check(!busy && gallery.allSatisfy { if case .cancelled = $0.status { return true }; return false },
+                  "Cancelled gallery kept queued jobs")
+
+        samples()
+        var peak = 0, inspectedSelection: UUID?, galleryVideoAdvanced = false
+        try await waitForRun {
+            var active = 0
+            for item in gallery {
+                if case let .filtering(tracker) = item.status {
+                    active += 1
+                    if let p = tracker?.snapshot, p.stage == .filtering,
+                       let f = p.fraction, f > 0 && f < 1 { galleryVideoAdvanced = true }
+                }
+            }
+            peak = max(active, peak)
+            if inspectedSelection == nil, let ready = gallery.compactMap(\.result).first, galleryFinished < files.count {
+                inspectedSelection = ready.id
+                selected = ready.id
+            }
+        }
+        try check((2...4).contains(peak) && galleryVideoAdvanced, "Gallery did not run concurrently with live movie progress")
+        try check(inspectedSelection != nil && selected == inspectedSelection, "A background result stole the selection")
+        try check(gallery.map(\.id) == files && galleryFinished == files.count, "Gallery order or count changed")
+        for item in gallery {
+            guard case let .finished(r, image?) = item.status, image.width > 0, image.height > 0,
+                  r.preview != nil, r.output != nil, r.summary.file == item.id,
+                  r.summary.decision == r.summary.expected, (r.summary.mismatchedFrames ?? []).isEmpty else {
+                throw FilterError.message("Incorrect sample or missing preloaded thumbnail for " + item.id)
+            }
+        }
+        selected = galleryID
+        try await Task.sleep(nanoseconds: 350_000_000)
+        try screenshot("sample-gallery")
+        guard let motion = gallery.first(where: { $0.id == "motion-60.mp4" })?.result else { throw ScanFailure.unsupported }
+        selected = motion.id
+        compareVideo(motion)
+        var trackers = [MovieProgress](), partial = Set<Int>(), last = [Int: Double](), captured = false
+        try await waitForRun {
+            guard let tracker = activeMovie else { return }
+            if !trackers.contains(where: { $0 === tracker }) { trackers.append(tracker) }
+            let pass = trackers.count - 1, state = tracker.snapshot
+            guard state.stage == .filtering, let fraction = state.fraction else { return }
+            try check(fraction >= (last[pass] ?? 0) && fraction <= 1, "Movie scan progress went backward or exceeded 100%")
+            last[pass] = fraction
+            if fraction > 0 && fraction < 1 && state.inspected > 0 { partial.insert(pass) }
+            if !captured && fraction >= 0.25 && fraction < 0.85 {
+                try screenshot("movie-progress")
+                captured = true
+            }
+        }
+        try check(activeMovie == nil && trackers.count == 2 && partial.count == 2 && captured, "Missing full-rate or fast progress")
+        let full = trackers[0].snapshot, fast = trackers[1].snapshot
+        try check(full.stage == .complete && full.inspected == 24 && full.dropped == 0 &&
+                  fast.stage == .complete && fast.inspected == 12 && fast.dropped == 12,
+                  "Finished progress counts differ from the actual output")
+        let resultCount = results.count
+        run([(motion.input, nil)])
+        var cancelledDuringMovie = false
+        try await waitForRun {
+            if !cancelledDuringMovie, let s = activeMovie?.snapshot, s.stage == .filtering, s.inspected > 0 {
+                cancelledDuringMovie = true
+                task?.cancel()
+            }
+        }
+        try check(cancelledDuringMovie && results.count == resultCount && activeMovie == nil,
+                  "Cancelling an open movie left a partial result or progress bar")
+
+        let missing = Sample(name: "Missing control", file: "missing-control.png", people: false, skin: false,
+                             note: "", expectedFrames: nil)
+        guard let clear = try Sample.all().first(where: { $0.file == "rocket.bmp" }) else { throw ScanFailure.unsupported }
+        runGallery([missing, clear], warmup: nil)
+        try await waitForRun()
+        try check(gallery.first?.result?.summary.decision == "Failed" && gallery.first?.result?.preview == nil &&
+                  gallery.last?.result?.summary.decision == "Clear", "A failed sample prevented a sibling from finishing")
+        let evidence = ["preloadedFilteredThumbnails": files.count, "maxConcurrentSamples": peak,
+                        "moviePassesWithIntermediateProgress": partial.count, "fullFrames": full.inspected,
+                        "fastFrames": fast.inspected, "fastDropped": fast.dropped]
+        try pretty(evidence).write(to: directory.appendingPathComponent("gallery.json"), atomically: true, encoding: .utf8)
+    }
+}

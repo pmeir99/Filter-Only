@@ -65,9 +65,13 @@ struct VideoRateProbe {
 }
 
 private func needsVideoCap(_ asset: AVAsset, _ track: AVAssetTrack, range: CMTimeRange,
-                           nominalFPS: Double?) throws -> Bool {
+                           nominalFPS: Double?, progress: MovieProgress?) throws -> Bool {
     if let rate = nominalFPS, rate > 30 { return true }
     var probe = VideoRateProbe()
+    func inspect(_ time: CMTime) throws -> Bool {
+        progress?.timeline(.cadence, at: (time - range.start).seconds, duration: range.duration.seconds)
+        return try probe.exceeds30(at: time)
+    }
     // Sample tables expose presentation order even for codecs with B-frames.
     // Only formats without a timing cursor need a separate decode to find a burst.
     if let cursor = track.makeSampleCursor(presentationTimeStamp: range.start) {
@@ -75,14 +79,14 @@ private func needsVideoCap(_ asset: AVAsset, _ track: AVAssetTrack, range: CMTim
             try Task.checkCancellation()
             let time = cursor.presentationTimeStamp
             if time >= range.end { break }
-            if time >= range.start, try probe.exceeds30(at: time) { return true }
+            if time >= range.start, try inspect(time) { return true }
         } while cursor.stepInPresentationOrder(byCount: 1) == 1
     } else {
         let reader = try MovieReader(asset, track)
         defer { reader.reader.cancelReading() }
         while let sample = try reader.next() {
             try Task.checkCancellation()
-            if try probe.exceeds30(at: CMSampleBufferGetPresentationTimeStamp(sample)) { return true }
+            if try inspect(CMSampleBufferGetPresentationTimeStamp(sample)) { return true }
         }
     }
     return false
@@ -110,8 +114,9 @@ func movie(_ url: URL, job: Job, originalFile: URL? = nil) async throws -> URL {
     let timeScale = sourceScale % 30 == 0 || sourceScale > Int32.max / 30 ? sourceScale : sourceScale * 30
     let nominalFPS = nominal.isFinite && nominal > 0 ? nominal : nil
     job.summary.video = VideoMetrics(nominalFPS: nominalFPS, durationSeconds: range.duration.seconds)
+    let progress = job.movieProgress
     let capped = try job.time("Read video cadence") {
-        try job.summary.settings.fastVideoFiltration && needsVideoCap(asset, track, range: range, nominalFPS: nominalFPS)
+        try job.summary.settings.fastVideoFiltration && needsVideoCap(asset, track, range: range, nominalFPS: nominalFPS, progress: progress)
     }
     job.summary.video?.limitedTo30FPS = capped
     let linear = CGAffineTransform(a:transform.a,b:-transform.b,c:-transform.c,d:transform.d,tx:0,ty:0)
@@ -131,6 +136,11 @@ func movie(_ url: URL, job: Job, originalFile: URL? = nil) async throws -> URL {
     func readFrame() throws -> CMSampleBuffer? {
         try job.time("Decode video samples") { try reader.next() }
     }
+    func filtered(through time: CMTime) {
+        progress?.timeline(.filtering, at: (time - range.start).seconds, duration: range.duration.seconds,
+                           inspected: job.summary.frames, dropped: job.summary.video?.droppedFrames ?? 0)
+    }
+    filtered(through: range.start)
     var pending = try readFrame()
     let origin = pending.map(CMSampleBufferGetPresentationTimeStamp) ?? range.start
     var sourceIndex = 0
@@ -146,6 +156,7 @@ func movie(_ url: URL, job: Job, originalFile: URL? = nil) async throws -> URL {
         }
         guard let time = capped ? videoTick(start: start, end: end, origin: origin) : start else {
             job.summary.video?.droppedFrames += 1
+            filtered(through: end)
             continue
         }
         try autoreleasepool {
@@ -162,28 +173,33 @@ func movie(_ url: URL, job: Job, originalFile: URL? = nil) async throws -> URL {
                     let replay = try MovieReader(asset, track)
                     defer { replay.reader.cancelReading() }
                     try job.time("Replay clear video prefix") {
-                        for _ in 1..<sourceIndex {
+                        progress?.replay(0, total: sourceIndex - 1)
+                        for index in 1..<sourceIndex {
                             try Task.checkCancellation()
                             try autoreleasepool {
                                 guard let prior = try replay.next() else { throw ScanFailure.unsupported }
                                 try writer.append(raster(prior), at: CMSampleBufferGetPresentationTimeStamp(prior))
                             }
                             job.summary.video?.clearFramesReplayed += 1
+                            progress?.replay(index, total: sourceIndex - 1)
                         }
                     }
                 }
             }
             if let encoder { try job.time("Encode video") { try encoder.append(painted ?? original, at: time) } }
         }
+        filtered(through: end)
     }
     guard job.summary.frames > 0 else { throw FilterError.message("Video track contained no readable frames.") }
     guard let encoder else { return originalFile ?? url }
+    progress?.stage(.encoding)
     encoder.writer.endSession(atSourceTime: range.end)
     encoder.input.markAsFinished()
     let finishStart = clockMS()
     await encoder.writer.finishWriting()
     job.summary.stages.append(Measurement(stage: "Finish video encoder", ms: clockMS() - finishStart))
     guard encoder.writer.status == .completed else { throw encoder.writer.error ?? ScanFailure.unsupported }
+    try Task.checkCancellation()
     let audio = try await asset.loadTracks(withMediaType:.audio)
     if audio.isEmpty { return silent }
     let composition = AVMutableComposition(), rendered = AVURLAsset(url:silent)
@@ -199,7 +215,22 @@ func movie(_ url: URL, job: Job, originalFile: URL? = nil) async throws -> URL {
     let out = job.folder.appendingPathComponent("filtered.mov")
     guard let session = AVAssetExportSession(asset:composition,presetName:AVAssetExportPresetPassthrough) else { throw ScanFailure.unsupported }
     session.outputURL = out; session.outputFileType = .mov
-    let start = clockMS(); await session.export()
+    let start = clockMS()
+    progress?.stage(.audio, fraction: 0)
+    let monitor = progress.map { tracker in
+        Task {
+            while !Task.isCancelled {
+                tracker.stage(.audio, fraction: Double(session.progress))
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+        }
+    }
+    await withTaskCancellationHandler {
+        await session.export()
+    } onCancel: { session.cancelExport() }
+    monitor?.cancel()
+    await monitor?.value
+    try Task.checkCancellation()
     guard session.status == .completed else { throw session.error ?? ScanFailure.unsupported }
     job.summary.stages.append(Measurement(stage:"Mux audio tracks",ms:clockMS()-start))
     return out

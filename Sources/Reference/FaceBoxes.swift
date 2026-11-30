@@ -7,11 +7,11 @@ import Foundation
 /// conversion exposes their channel-first score, box and five-landmark maps.
 enum FaceBoxes {
     static let edge = 640
-    private static let model: MLModel? = {
+    private static let model: SharedModel<MLModel>? = {
         let url = Bundle.main.resourceURL!.appendingPathComponent("YuNet.mlmodelc")
         let config = MLModelConfiguration()
         config.computeUnits = .all
-        return try? MLModel(contentsOf:url,configuration:config)
+        return try? SharedModel(MLModel(contentsOf:url,configuration:config))
     }()
 
     private struct Planes {
@@ -54,7 +54,9 @@ enum FaceBoxes {
             ctx.draw(image,in:draw)
         }
         let input = try MLDictionaryFeatureProvider(dictionary:["input":MLFeatureValue(pixelBuffer:buffer)])
-        let output = try ScanTimings.measure("YuNet · 640") { try model.prediction(from:input) }
+        let output = try model.use { instance in
+            try ScanTimings.measure("YuNet · 640") { try instance.prediction(from:input) }
+        }
         var candidates = [(Double,CGRect)]()
         for stride in [8,16,32] {
             let side = edge/stride

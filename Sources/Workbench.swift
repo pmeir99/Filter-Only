@@ -5,6 +5,9 @@ import UniformTypeIdentifiers
 
 @MainActor final class Workbench: ObservableObject {
     @Published var results = [ResultFile]()
+    @Published var gallery = [GalleryItem]()
+    let galleryID = UUID()
+    @Published var activeMovie: MovieProgress?
     @Published var selected: UUID?
     @Published var busy = false
     @Published var progress = ""
@@ -47,6 +50,7 @@ import UniformTypeIdentifiers
                 throw FilterError.message("Workbench did not display the imported portrait.")
             }
             try pretty(["window":window.title,"file":r.summary.file,"decision":r.summary.decision]).write(to:report,atomically:true,encoding:.utf8)
+            try await verifyGalleryAndProgress(window: window, directory: report.deletingLastPathComponent())
             NSApp.terminate(nil)
         } catch { FileHandle.standardError.write(Data(error.localizedDescription.utf8)); exit(1) }
     }
@@ -58,7 +62,7 @@ import UniformTypeIdentifiers
         do {
             let samples = try Sample.all()
             if compare { compareProfiles(samples); return }
-            run(samples.map { ($0.url,$0.expected(settings.target)) })
+            runGallery(samples, warmup: warmup)
         } catch { message = error.localizedDescription }
     }
     func add(_ result: ResultFile) {
@@ -80,13 +84,18 @@ import UniformTypeIdentifiers
         guard !busy, !list.isEmpty else { return }
         busy = true; progress = "Preparing files…"
         task = Task {
-            defer { busy = false; progress = ""; task = nil }
+            defer { activeMovie = nil; busy = false; progress = ""; task = nil }
             do {
                 let policy = try Policy.current()
                 for (i,item) in list.enumerated() {
                     try Task.checkCancellation()
                     progress = "\(i+1) of \(list.count) · \(item.url.lastPathComponent)"
-                    add(try await pipeline(item.url,settings:item.settings,policy:policy,expected:item.expected,warmup:warmup))
+                    let movie = isMovieInput(item.url) ? MovieProgress() : nil
+                    activeMovie = movie
+                    let result = try await pipeline(item.url, settings: item.settings, policy: policy,
+                                                    expected: item.expected, warmup: warmup, movieProgress: movie)
+                    try Task.checkCancellation()
+                    add(result)
                 }
             } catch is CancellationError {} catch { message = error.localizedDescription }
         }
@@ -165,6 +174,9 @@ struct Studio: View {
     var body: some View {
         NavigationSplitView {
             List(selection:$model.selected) {
+                if !model.gallery.isEmpty {
+                    Label("Sample gallery", systemImage: "square.grid.2x2").tag(model.galleryID)
+                }
                 ForEach(model.results) { result in
                     VStack(alignment:.leading,spacing:4) {
                         Text(result.summary.file).lineLimit(1)
@@ -179,7 +191,9 @@ struct Studio: View {
             }.navigationTitle("Results").navigationSplitViewColumnWidth(min:175,ideal:210,max:300)
         } detail: {
             VStack(spacing:0) {
-                if let result = model.current {
+                if model.selected == model.galleryID {
+                    SampleGallery(model: model)
+                } else if let result = model.current {
                     HSplitView {
                         VStack(spacing:12) {
                             if let preview = result.preview, let image = NSImage(contentsOf:preview) {
@@ -201,10 +215,22 @@ struct Studio: View {
                     }.frame(maxWidth:.infinity,maxHeight:.infinity)
                 }
                 Divider()
-                HStack {
-                    if model.busy { ProgressView().controlSize(.small); Text(model.progress).lineLimit(1); Spacer(); Button("Cancel") { model.task?.cancel() } }
-                    else { if model.warming { ProgressView().controlSize(.small); Text("Warming models…") }; Text(model.settings.target.rawValue); Text("·"); Text(model.settings.target == .skin ? "MediaPipe skin" : model.settings.profile.rawValue); Spacer(); Text("\(model.results.count) results") }
-                }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,14).frame(height:33)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        if model.busy {
+                            if model.activeMovie == nil { ProgressView().controlSize(.small) }
+                            Text(model.progress).lineLimit(1)
+                            Spacer()
+                            Button("Cancel") { model.task?.cancel() }
+                        } else {
+                            if model.warming { ProgressView().controlSize(.small); Text("Warming models…") }
+                            Text(model.settings.target.rawValue); Text("·")
+                            Text(model.settings.target == .skin ? "MediaPipe skin" : model.settings.profile.rawValue)
+                            Spacer(); Text("\(model.results.count) results")
+                        }
+                    }
+                    if let video = model.activeMovie { MovieProgressBar(tracker: video) }
+                }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.vertical, 7)
             }
         }
         .frame(minWidth:870,minHeight:530)

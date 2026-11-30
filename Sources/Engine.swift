@@ -51,13 +51,15 @@ let workRoot = FileManager.default.temporaryDirectory.appendingPathComponent("Fi
 final class Job {
     let folder: URL
     let records: FileHandle
+    let movieProgress: MovieProgress?
     let start = clockMS()
     var summary: Summary
     var firstFrame: FrameRecord?
     var preview: URL?
     var previewIsMasked = false
     private var expectedMaskOnOutput = false
-    init(file: URL, settings: Settings, policy: Policy, expected: String?) throws {
+    init(file: URL, settings: Settings, policy: Policy, expected: String?, movieProgress: MovieProgress?) throws {
+        self.movieProgress = movieProgress
         folder = workRoot.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let log = folder.appendingPathComponent("frames.jsonl")
@@ -153,8 +155,14 @@ final class Job {
     }
 }
 
-func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? = nil, warmup: Task<Void, Never>? = nil) async throws -> ResultFile {
-    let job = try Job(file: url, settings: settings, policy: policy, expected: expected)
+func isMovieInput(_ url: URL) -> Bool {
+    let ext = url.pathExtension.lowercased()
+    return ExtraMedia.movies.contains(ext) || ext == "m4v" || UTType(filenameExtension: ext)?.conforms(to: .movie) == true
+}
+
+func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? = nil, warmup: Task<Void, Never>? = nil,
+              movieProgress: MovieProgress? = nil) async throws -> ResultFile {
+    let job = try Job(file: url, settings: settings, policy: policy, expected: expected, movieProgress: movieProgress)
     do {
         try Task.checkCancellation()
         let originals = job.folder.appendingPathComponent("original")
@@ -165,17 +173,18 @@ func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? 
             let t = clockMS(); await warmup.value
             job.summary.stages.append(Measurement(stage:"Wait for model warmup",ms:clockMS()-t))
         }
+        try Task.checkCancellation()
         let mediaType = UTType(filenameExtension: url.pathExtension)
         let out: URL
         let ext = url.pathExtension.lowercased()
         if ExtraMedia.movies.contains(ext) || ExtraMedia.stills.contains(ext) {
             let video = ExtraMedia.movies.contains(ext), start = clockMS()
             job.summary.inputType = (video ? "Video / " : "Image / ") + ext.uppercased() + " (FFmpeg)"
-            let decoded = try await ExtraMedia.decode(input,folder:job.folder,video:video)
+            let decoded = try await ExtraMedia.decode(input,folder:job.folder,video:video,progress:movieProgress)
             defer { try? FileManager.default.removeItem(at:decoded) }
             job.summary.stages.append(Measurement(stage:"Decode with FFmpeg 9.1",ms:clockMS()-start))
             out = video ? try await movie(decoded,job:job,originalFile:input) : try rasters(decoded,job:job,original:input)
-        } else if mediaType?.conforms(to: .movie) == true || ext == "m4v" {
+        } else if isMovieInput(url) {
             job.summary.inputType = "Video / " + ext.uppercased()
             out = try await movie(input, job: job)
         } else if mediaType?.conforms(to: .audio) == true {
@@ -189,8 +198,17 @@ func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? 
         } else { out = try rasters(input, job: job, original: input) }
         try Task.checkCancellation()
         job.summary.outputType = out.pathExtension.uppercased()
-        return job.finish(output: out, error: nil)
-    } catch { return job.finish(output: nil, error: error) }
+        let result = job.finish(output: out, error: nil)
+        movieProgress?.stage(.complete, fraction: 1)
+        return result
+    } catch {
+        if error is CancellationError || Task.isCancelled {
+            try? job.records.close()
+            try? FileManager.default.removeItem(at: job.folder)
+            throw CancellationError()
+        }
+        return job.finish(output: nil, error: error)
+    }
 }
 
 func prefix(_ url: URL, length: Int) throws -> Data {
