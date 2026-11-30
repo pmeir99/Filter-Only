@@ -54,7 +54,7 @@ extension Workbench {
                     // Keep the full manifest on screen. Bound simultaneous decoders,
                     // model inputs and encoders on a 16 GB Mac.
                     var next = 0
-                    func enqueue(_ group: inout TaskGroup<(Int, GalleryItem.Status)>) {
+                    @MainActor func enqueue(_ group: inout TaskGroup<(Int, GalleryItem.Status)>) {
                         let index = next, sample = samples[next]
                         next += 1
                         let movie = isMovieInput(sample.url) ? MovieProgress() : nil

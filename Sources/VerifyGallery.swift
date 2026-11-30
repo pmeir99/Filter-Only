@@ -7,7 +7,7 @@ extension Workbench {
         func check(_ condition: Bool, _ reason: String) throws {
             if !condition { throw FilterError.message(reason) }
         }
-        func waitForRun(_ observe: () throws -> Void = {}) async throws {
+        @MainActor func waitForRun(_ observe: @MainActor () throws -> Void = {}) async throws {
             let deadline = ProcessInfo.processInfo.systemUptime + 180
             while busy {
                 try observe()
@@ -15,7 +15,7 @@ extension Workbench {
                 try await Task.sleep(nanoseconds: 10_000_000)
             }
         }
-        func screenshot(_ name: String) throws {
+        @MainActor func screenshot(_ name: String) throws {
             guard let view = window.contentView,
                   let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw ScanFailure.unsupported }
             view.displayIfNeeded()
