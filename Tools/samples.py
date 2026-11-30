@@ -1,0 +1,83 @@
+"""Make the offline sample gallery from pinned photos and known clear controls."""
+import base64
+from io import BytesIO
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from PIL import Image, ImageDraw, ImageOps
+import imageio_ffmpeg
+
+inputs, out = map(Path, sys.argv[1:3])
+out.mkdir(parents=True, exist_ok=True)
+cases = []
+
+
+def add(name, file, people, skin, note):
+    cases.append(dict(name=name, file=file, people=people, skin=skin, note=note))
+
+
+def photo(name, longest=640):
+    im = ImageOps.exif_transpose(Image.open(inputs/name)).convert("RGB")
+    im.thumbnail((longest, longest), Image.Resampling.LANCZOS)
+    return im
+
+
+portrait = photo("astronaut.png")
+portrait.save(out/"portrait.jpg", quality=92)
+add("Eileen Collins", "portrait.jpg", True, True, "NASA portrait in a flight suit.")
+jemison = photo("jemison.jpg")
+jemison.save(out/"jemison.webp", quality=92)
+add("Mae Jemison", "jemison.webp", True, True, "NASA portrait under different lighting.")
+palm = photo("palm.jpg")
+palm.save(out/"palm.png")
+add("Open palm", "palm.png", False, True, "Isolated hand. The skin target should mask it.")
+coffee = photo("coffee.png")
+coffee.save(out/"coffee.tiff", compression="tiff_lzw")
+add("Cup of coffee", "coffee.tiff", False, False, "A warm-colored object with no exposed skin.")
+rocket = photo("rocket.jpg")
+rocket.save(out/"rocket.bmp")
+add("Launch pad", "rocket.bmp", False, False, "A landscape without people.")
+two = Image.new("RGB",(850,450),(208,220,221))
+two.paste(portrait.resize((340,340)),(18,55)); two.paste(jemison.resize((266,333)),(550,60))
+two.save(out/"two-people.jpg",quality=88)
+add("Two people", "two-people.jpg", True, True, "Separated portraits with clear space between them.")
+tiny = portrait.resize((88,88),Image.Resampling.LANCZOS)
+tiny.save(out/"thumbnail.png")
+add("88 px thumbnail","thumbnail.png",True,True,"A deliberately small face and body.")
+exif = Image.Exif(); exif[274] = 6
+portrait.transpose(Image.Transpose.ROTATE_90).save(out/"oriented.jpg",exif=exif,quality=91)
+add("Rotated JPEG","oriented.jpg",True,True,"EXIF orientation 6; compare against the upright portrait.")
+svg = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="220"><rect x="10" y="10" width="300" height="200" rx="20" fill="#cc986e"/><circle cx="160" cy="110" r="58" fill="#9f6a49"/></svg>'
+(out/"vector.svg").write_text(svg)
+add("Warm-colored vector","vector.svg",False,False,"Skin-colored shapes test false positives.")
+data = BytesIO(); portrait.resize((300,300)).save(data,"JPEG",quality=88)
+encoded = base64.b64encode(data.getvalue()).decode()
+(out/"embedded.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="320" height="320"><image x="10" y="10" width="300" height="300" xlink:href="data:image/jpeg;base64,{encoded}"/></svg>')
+add("Photo inside SVG","embedded.svg",True,True,"A raster portrait embedded in vector artwork.")
+plate = Image.new("RGBA",(320,240),(0,0,0,0)); ImageDraw.Draw(plate).rounded_rectangle((40,40,280,200),24, fill=(8,119,121,255))
+plate.save(out/"alpha.png")
+add("Transparent shape","alpha.png",False,False,"Transparency and clear geometry.")
+frames = [coffee.resize((256,256)), portrait.resize((256,256)), rocket.resize((256,256))]
+for ext in ["gif","apng","tiff"]:
+    kwargs = dict(save_all=True, append_images=frames[1:])
+    if ext != "tiff": kwargs.update(duration=[150,440,220],loop=2)
+    frames[0].save(out/("sequence."+ext),format={"gif":"GIF","apng":"PNG","tiff":"TIFF"}[ext], **kwargs)
+    add("Mixed sequence · "+ext.upper(),"sequence."+ext,True,True,"The person appears only in frame two of three.")
+frames[0].save(out/"pages.pdf",save_all=True,append_images=[frames[1]],resolution=100)
+add("Two-page PDF","pages.pdf", True,True,"The second page contains the portrait.")
+frames[0].save(out/"icon.ico",sizes=[(32,32),(64,64),(128,128),(256,256)])
+add("Multi-size icon","icon.ico",False,False,"Multiple resolutions of the coffee image.")
+portrait.save(out/"portrait.avif",quality=75)
+add("AVIF portrait","portrait.avif",True,True,"AV1 still image.")
+if sys.platform == "darwin":
+    subprocess.run(["sips","-s","format","heic",str(out/"portrait.jpg"),"--out",str(out/"portrait.heic")],check=True,stdout=subprocess.DEVNULL)
+    add("HEIC portrait","portrait.heic",True,True,"HEIF/HEVC still image.")
+movie = out/"with-audio.mp4"
+subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-y","-loglevel","error","-f","rawvideo","-pix_fmt","rgb24",
+                "-s","256x256","-r","3","-i","pipe:0","-f","lavfi","-i","sine=frequency=330:duration=1",
+                "-c:v","libx264","-pix_fmt","yuv420p","-c:a","aac","-t","1",str(movie)],
+               input=b"".join(im.tobytes() for im in frames), check=True)
+add("Movie with audio","with-audio.mp4",True,True,"Three frames and a tone. The middle frame contains a person.")
+(out/"index.json").write_text(json.dumps(cases,indent=2)+"\n")

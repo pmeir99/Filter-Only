@@ -1,0 +1,41 @@
+name: Maintain GitHub documentation
+on: [push, pull_request]
+permissions: {contents: read}
+jobs:
+  docs:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, Node 24
+        with: {persist-credentials: false}
+      - run: python3 Tools/docs.py --check
+        if: github.event_name == 'pull_request'
+      - name: Validate configuration, pinned assets and documentation
+        run: |
+          python3 -m json.tool Configuration/filter.json >/dev/null
+          python3 -m json.tool Tools/assets.json >/dev/null
+          test -s README.md && test -s docs/recognition.md
+  refresh:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: docs
+    runs-on: ubuntu-24.04
+    permissions: {contents: write}
+    concurrency: {group: filter-only-docs, cancel-in-progress: false}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: main}
+      - name: Refresh the published reference when its inputs change
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            python3 Tools/docs.py
+            git add docs/reference.md
+            git diff --cached --quiet && exit 0
+            git commit -m "Refresh the generated app reference"
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          exit 1

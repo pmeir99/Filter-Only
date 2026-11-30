@@ -1,0 +1,41 @@
+# Filter Only reference
+
+This reference is generated from the build and configuration files.
+
+## Supported media
+
+| Input | Behavior |
+| --- | --- |
+| JPEG, PNG, HEIC, AVIF, WebP, BMP, camera RAW and other Image I/O stills | Use the codecs available on this Mac. Keep clear bytes. Export a masked still as PNG. |
+| Static SVG | Render self-contained paths and embedded raster images with resvg. A positive result becomes PNG. Dynamic elements and external dependencies report a failure. |
+| GIF, APNG and timed multi-frame images | Inspect each frame. Masked animations are exported as APNG with frame delays and loop metadata. |
+| Multi-page TIFF, ICO and other image collections | Inspect each representation. Export masked collections as multi-image TIFF. |
+| PDF | Inspect every rendered static page. Masked PDFs flatten all pages at 144 dpi. Encrypted, annotated or interactive documents may require a flattened input. |
+| MOV, MP4, M4V and other AVFoundation-decodable movies | Read every video sample in presentation order. Masked movies use H.264 MOV and retain readable audio tracks and timing. |
+| Audio-only and unsupported streams | Report an explicit unsupported result. No filtered output is offered. |
+
+## Configuration
+
+| Setting | Shipped value |
+| --- | ---: |
+| `schema` | 1 |
+| `revision` | 1 |
+| `personConfidence` | 0.25 |
+| `skinSeed` | 0.9 |
+| `skinEdge` | 0.55 |
+| `minimumSkinPixels` | 16 |
+
+## Packaged recognition assets
+
+| Build input | SHA-256 |
+| --- | --- |
+| [DeepLabV3FP16.mlmodel](https://ml-assets.apple.com/coreml/models/Image/ImageSegmentation/DeepLabV3/DeepLabV3FP16.mlmodel) | `6c2c8cbe1c2d765f231408458b8c273976039ae04a05b112d748fc21cb3bfe95` |
+| [YOLOv3Int8LUT.mlmodel](https://ml-assets.apple.com/coreml/models/Image/ObjectDetection/YOLOv3/YOLOv3Int8LUT.mlmodel) | `0e32f297ad9cfc0ea8e67276867956488c7ee10dc87c057da4debc939e20b76d` |
+| [yolo26n-seg.zip](https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26n-seg.mlpackage.zip) | `e825f3d544da635096f2e8185f7265924655205a4660ec93424469b2b79d67bd` |
+| [yolo26s-seg.zip](https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26s-seg.mlpackage.zip) | `d7d80080343204e5d94520170b8550b214d6b61072d7c27cb99eebe54cb9bcc6` |
+| [selfie.tflite](https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite) | `c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0` |
+| [YuNet.mlmodel](https://raw.githubusercontent.com/pmeir99/Mac-Proxy-Filter/c9cfda0ec07b2e6c468569142bc06301cabb4856/models/YuNet.mlmodel) | `2c1df120804b0dd347f2b81ae457ec8560d62eacb73eae8a6c8ecec3e89bc986` |
+
+## Apple silicon build runners
+
+macos-26, macos-15, xcode-27.

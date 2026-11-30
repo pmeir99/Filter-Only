@@ -1,0 +1,54 @@
+{
+  "DeepLabV3FP16.mlmodel": [
+    "https://ml-assets.apple.com/coreml/models/Image/ImageSegmentation/DeepLabV3/DeepLabV3FP16.mlmodel",
+    "6c2c8cbe1c2d765f231408458b8c273976039ae04a05b112d748fc21cb3bfe95"
+  ],
+  "YOLOv3Int8LUT.mlmodel": [
+    "https://ml-assets.apple.com/coreml/models/Image/ObjectDetection/YOLOv3/YOLOv3Int8LUT.mlmodel",
+    "0e32f297ad9cfc0ea8e67276867956488c7ee10dc87c057da4debc939e20b76d"
+  ],
+  "yolo26n-seg.zip": [
+    "https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26n-seg.mlpackage.zip",
+    "e825f3d544da635096f2e8185f7265924655205a4660ec93424469b2b79d67bd"
+  ],
+  "yolo26s-seg.zip": [
+    "https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26s-seg.mlpackage.zip",
+    "d7d80080343204e5d94520170b8550b214d6b61072d7c27cb99eebe54cb9bcc6"
+  ],
+  "selfie.tflite": [
+    "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite",
+    "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0"
+  ],
+  "resvg.zip": [
+    "https://github.com/linebender/resvg/releases/download/v0.50.0/resvg-macos-aarch64.zip",
+    "8155b569f2b93723ba3645b53536eead3b591c8faf62bdaafd3033ba37838837"
+  ],
+  "gh.zip": [
+    "https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_macOS_arm64.zip",
+    "22b2b723dfbc69b6022b1b08604ff51c0db5aa8b6774b4ced1a47b8413a995d6"
+  ],
+  "astronaut.png": [
+    "https://raw.githubusercontent.com/scikit-image/scikit-image/e8a42ba85aaf5fd9322ef9ca51bc21063b22fcae/skimage/data/astronaut.png",
+    "88431cd9653ccd539741b555fb0a46b61558b301d4110412b5bc28b5e3ea6cb5"
+  ],
+  "coffee.png": [
+    "https://raw.githubusercontent.com/scikit-image/scikit-image/e8a42ba85aaf5fd9322ef9ca51bc21063b22fcae/skimage/data/coffee.png",
+    "cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7"
+  ],
+  "rocket.jpg": [
+    "https://raw.githubusercontent.com/scikit-image/scikit-image/e8a42ba85aaf5fd9322ef9ca51bc21063b22fcae/skimage/data/rocket.jpg",
+    "c2dd0de7c538df8d111e479619b129464d0269d0ae5fd18ca91d33a7fdfea95c"
+  ],
+  "palm.jpg": [
+    "https://upload.wikimedia.org/wikipedia/commons/2/26/Right_hand_front.jpg",
+    "1d872e91e1757216b9d23b415f45ee0135a51957e30c77e1c567c5f248d458d3"
+  ],
+  "jemison.jpg": [
+    "https://upload.wikimedia.org/wikipedia/commons/5/55/Mae_Carol_Jemison.jpg",
+    "7f9c8203cbf9e1304e30eedc2577d245818790f74cb817c45b17fecf7f188776"
+  ],
+  "YuNet.mlmodel": [
+    "https://raw.githubusercontent.com/pmeir99/Mac-Proxy-Filter/c9cfda0ec07b2e6c468569142bc06301cabb4856/models/YuNet.mlmodel",
+    "2c1df120804b0dd347f2b81ae457ec8560d62eacb73eae8a6c8ecec3e89bc986"
+  ]
+}

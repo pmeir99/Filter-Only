@@ -1,0 +1,8 @@
+YOLO26 Nano and Small instance segmentation. Ultralytics AGPL-3.0 weights.
+https://github.com/ultralytics/ultralytics
+https://github.com/ultralytics/yolo-ios-app/releases/tag/v8.3.0
+Google MediaPipe Selfie Multiclass v1. Apache License 2.0.
+https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter
+Apple model gallery: DeepLabV3 FP16 (Google, Apache License 2.0) and YOLOv3 INT8 LUT.
+https://developer.apple.com/machine-learning/models/
+See individual notices for YuNet, YOLOv3, resvg and GitHub CLI.

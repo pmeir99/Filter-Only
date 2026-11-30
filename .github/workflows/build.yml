@@ -1,0 +1,133 @@
+name: Build and release Filter Only
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'Configuration/**', '.github/workflows/docs.yml', 'Tools/docs.py']
+  workflow_dispatch:
+    inputs:
+      parent:
+        description: Internal race ID
+        required: false
+        type: string
+      label:
+        description: Apple silicon runner
+        required: false
+        type: choice
+        options: [macos-26, macos-15, xcode-27]
+      number:
+        required: false
+        type: string
+permissions: {}
+jobs:
+  coordinate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
+    permissions: {actions: write, contents: write}
+    outputs:
+      winner: ${{ steps.race.outputs.winner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, Node 24
+        with: {persist-credentials: false}
+      - id: race
+        name: Dispatch runners and follow the winner
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, Node 24
+        with:
+          retries: 3
+          script: await require('./.github/scripts/race.cjs').coordinate({github, context, core})
+  build:
+    if: startsWith(github.ref, 'refs/heads/filter-only-races/') && inputs.parent != ''
+    runs-on: ${{ inputs.label }}
+    timeout-minutes: 35
+    permissions: {actions: write, contents: write}
+    steps:
+      - id: claim
+        name: Claim this build before checking out or compiling
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RACE: ${{ inputs.parent }}
+        with:
+          retries: 3
+          script: |
+            const race = process.env.RACE;
+            if (!/^\d+-\d+$/.test(race) || context.ref !== 'refs/heads/filter-only-races/'+race) throw Error('Invalid race');
+            const ref = 'refs/tags/filter-only-claim-'+race;
+            const tag = await github.rest.git.createTag({...context.repo, tag:'build-'+context.runId,
+              message:String(context.runId), object:context.sha, type:'commit'});
+            try {
+              await github.rest.git.createRef({...context.repo, ref, sha:tag.data.sha});
+            } catch (e) {
+              if (![409,422].includes(e.status)) throw e;
+              return;
+            }
+            core.setOutput('won','true');
+            const branch = context.ref.slice('refs/heads/'.length);
+            const {data} = await github.rest.actions.listWorkflowRuns({...context.repo, workflow_id:'build.yml',branch,event:'workflow_dispatch'});
+            await Promise.all(data.workflow_runs.filter(r=>r.id!==context.runId && r.status!=='completed').map(async r=>{
+              try {await github.rest.actions.cancelWorkflowRun({...context.repo,run_id:r.id,request:{parseSuccessResponseBody:false}})}
+              catch(e) {if (![404,409,422].includes(e.status) && !(e.status>=500)) throw e}
+            }));
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.claim.outputs.won == 'true'
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0, Node 24
+        if: steps.claim.outputs.won == 'true'
+        with: {python-version: '3.12', cache: pip, cache-dependency-path: Tools/requirements.txt}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, Node 24
+        if: steps.claim.outputs.won == 'true'
+        with:
+          path: .build/assets
+          key: filter-assets-${{ hashFiles('Tools/assets.json') }}
+      - name: Compile, sign and package
+        if: steps.claim.outputs.won == 'true'
+        env:
+          BUILD_NUMBER: ${{ inputs.number }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install -r Tools/requirements.txt
+          xcrun swiftc -O -parse-as-library Sources/Reference/PersonMask.swift Tests/person_regions.swift -o "$RUNNER_TEMP/regions"
+          "$RUNNER_TEMP/regions"
+          bash build.sh
+      - name: Exercise the shipping app after relocation
+        if: steps.claim.outputs.won == 'true'
+        run: |
+          ditto -x -k dist/Filter-Only.zip "$RUNNER_TEMP/Relocated Filter"
+          app="$RUNNER_TEMP/Relocated Filter/Filter Only.app"
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/FilterOnly" --verify dist/diagnostics
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, Node 24
+        if: always() && steps.claim.outputs.won == 'true'
+        with: {name: diagnostics, path: dist/diagnostics, if-no-files-found: ignore}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.claim.outputs.won == 'true'
+        with: {name: Filter-Only, path: dist/Filter-Only.zip, if-no-files-found: error, compression-level: 0}
+  release:
+    needs: coordinate
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions: {contents: write, actions: read, id-token: write, attestations: write, artifact-metadata: write}
+    concurrency: {group: publish-filter-only, cancel-in-progress: false}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2, Node 24
+        with: {name: Filter-Only, run-id: '${{ needs.coordinate.outputs.winner }}', github-token: '${{ github.token }}'}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: diagnostics, path: diagnostics, run-id: '${{ needs.coordinate.outputs.winner }}', github-token: '${{ github.token }}'}
+      - id: proof
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2, Node 24
+        with: {subject-path: Filter-Only.zip}
+      - name: Verify origin and publish the tested archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROOF: ${{ steps.proof.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$PROOF" provenance.json
+          gh attestation trusted-root > root.jsonl
+          gh attestation verify Filter-Only.zip -R "$GITHUB_REPOSITORY" --bundle provenance.json --custom-trusted-root root.jsonl --cert-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/build.yml@refs/heads/main" --deny-self-hosted-runners
+          tag="v1.0.$GITHUB_RUN_NUMBER"
+          current=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
+          latest=true
+          if [[ "$current" =~ ^v1\.0\.([0-9]+)$ && "${BASH_REMATCH[1]}" -gt "$GITHUB_RUN_NUMBER" ]]; then latest=false; fi
+          if ! gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Filter Only $tag" --latest="$latest" --notes "Apple silicon · macOS 14 or newer. Unzip Filter-Only.zip and move Filter Only to Applications. The accompanying JSON files contain the sample results, execution times and signed build provenance." Filter-Only.zip provenance.json diagnostics/benchmark.json diagnostics/samples.json
+          fi

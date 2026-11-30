@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.pmeir99.filter-only</string>
+<key>CFBundleName</key><string>Filter Only</string>
+<key>CFBundleDisplayName</key><string>Filter Only</string>
+<key>CFBundleExecutable</key><string>FilterOnly</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>0</string>
+<key>CFBundleShortVersionString</key><string>1.0.0</string>
+<key>CFBundleIconFile</key><string>FilterOnly.icns</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>LSApplicationCategoryType</key><string>public.app-category.photography</string>
+</dict></plist>

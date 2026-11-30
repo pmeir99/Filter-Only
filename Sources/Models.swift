@@ -1,0 +1,184 @@
+import Accelerate
+import CoreImage
+import CoreML
+import CoreVideo
+import Vision
+
+let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
+let context = CIContext(options: [.cacheIntermediates: false])
+let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+
+private final class ModelStore {
+    static let shared = ModelStore()
+    private var models = [String: MLModel]()
+    private let lock = NSLock()
+    func get(_ name: String) throws -> MLModel {
+        lock.lock(); defer { lock.unlock() }
+        if let model = models[name] { return model }
+        guard let url = Bundle.main.url(forResource: name, withExtension: "mlmodelc") else {
+            throw FilterError.message("Missing compiled model " + name)
+        }
+        let config = MLModelConfiguration(); config.computeUnits = .all
+        let model = try ScanTimings.measure("Load " + name) { try MLModel(contentsOf: url, configuration: config) }
+        models[name] = model
+        return model
+    }
+}
+
+/// The drawing rectangle and inverse mapping share the exact same rounded padding.
+private func modelInput(_ image: CGImage, edge: Int, letterbox: Bool) throws -> (CVPixelBuffer, CGRect) {
+    var optional: CVPixelBuffer?
+    let attrs = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
+    guard CVPixelBufferCreate(nil, edge, edge, kCVPixelFormatType_32BGRA, attrs, &optional) == kCVReturnSuccess,
+          let buffer = optional, CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { throw ScanFailure.unsupported }
+    defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+    let scale = CGFloat(edge) / CGFloat(max(image.width, image.height))
+    let w = letterbox ? max(1, Int((CGFloat(image.width) * scale).rounded())) : edge
+    let h = letterbox ? max(1, Int((CGFloat(image.height) * scale).rounded())) : edge
+    let left = (edge - w) / 2, top = (edge - h) / 2
+    guard let canvas = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: edge, height: edge,
+            bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: rgb,
+            bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue) else { throw ScanFailure.unsupported }
+    canvas.setFillColor(gray: 114.0 / 255.0, alpha: 1); canvas.fill(CGRect(x: 0, y: 0, width: edge, height: edge))
+    canvas.interpolationQuality = .medium
+    canvas.draw(image, in: CGRect(x: left, y: edge-top-h, width: w, height: h))
+    return (buffer, CGRect(x: left, y: top, width: w, height: h))
+}
+
+private func predict(_ image: CGImage, name: String, edge: Int, letterbox: Bool) throws -> (MLFeatureProvider, CGRect) {
+    let model = try ModelStore.shared.get(name)
+    let (buffer, rect) = try ScanTimings.measure(name + " input") { try modelInput(image, edge: edge, letterbox: letterbox) }
+    let input = try MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: buffer)])
+    return (try ScanTimings.measure(name + " inference") { try model.prediction(from: input) }, rect)
+}
+
+/// Core ML outputs may be strided or half precision. Convert the prototype bank
+/// only after detecting a person; clear images never pay for mask decoding.
+private struct Tensor {
+    let a: MLMultiArray
+    let dims, strides: [Int]
+    init(_ a: MLMultiArray) throws {
+        guard [.float16, .float32, .double].contains(a.dataType) else { throw FilterError.message("Unexpected model output type.") }
+        self.a = a; dims = a.shape.map(\.intValue); strides = a.strides.map(\.intValue)
+    }
+    @inline(__always) func value(_ offset: Int) -> Float {
+        switch a.dataType {
+        case .float32: return a.dataPointer.assumingMemoryBound(to: Float.self)[offset]
+        case .float16: return Float(a.dataPointer.assumingMemoryBound(to: Float16.self)[offset])
+        default: return Float(a.dataPointer.assumingMemoryBound(to: Double.self)[offset])
+        }
+    }
+}
+
+func yolo(_ image: CGImage, profile: Profile, policy: Policy, trace: ScanTimings) throws -> SelectedMatte? {
+    let name = profile == .detail ? "yolo26s-seg" : "yolo26n-seg"
+    let (output, content) = try predict(image, name: name, edge: 640, letterbox: true)
+    let arrays = output.featureNames.compactMap { output.featureValue(for: $0)?.multiArrayValue }
+    guard let r = arrays.first(where: { $0.shape.map(\.intValue) == [1, 300, 38] }),
+          let p = arrays.first(where: { $0.shape.map(\.intValue) == [1, 32, 160, 160] }) else {
+        throw FilterError.message("Unexpected YOLO26 output dimensions.")
+    }
+    let rows = try Tensor(r), proto = try Tensor(p)
+    let w = Int(content.width), h = Int(content.height)
+    var mask = Data(), regions = [CGRect](), planes = [Float]()
+    trace.next("YOLO mask decoding")
+    for n in 0..<300 {
+        func field(_ k: Int) -> Float { rows.value(n * rows.strides[1] + k * rows.strides[2]) }
+        guard field(4) >= Float(policy.personConfidence), field(5) == 0 else { continue }
+        let numbers = (0..<4).map { CGFloat(field($0)) }
+        guard numbers.allSatisfy(\.isFinite), numbers[2] > numbers[0], numbers[3] > numbers[1] else { continue }
+        let box = CGRect(x: numbers[0], y: numbers[1], width: numbers[2]-numbers[0], height: numbers[3]-numbers[1]).intersection(content)
+        guard !box.isNull, !box.isEmpty else { continue }
+        if planes.isEmpty {
+            planes = (0..<32).flatMap { c in (0..<25600).map { i in
+                proto.value(c * proto.strides[1] + (i / 160) * proto.strides[2] + (i % 160) * proto.strides[3])
+            } }
+            mask = Data(count: w*h)
+        }
+        var logits = [Float](repeating: 0, count: 25600)
+        planes.withUnsafeBufferPointer { bank in
+            logits.withUnsafeMutableBufferPointer { dst in
+                for c in 0..<32 {
+                    var weight = field(6+c)
+                    vDSP_vsma(bank.baseAddress! + c*25600, 1, &weight, dst.baseAddress!, 1, dst.baseAddress!, 1, 25600)
+                }
+            }
+        }
+        let local = box.offsetBy(dx: -content.minX, dy: -content.minY).integral
+        var found = false
+        mask.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) in
+            let pixels = raw.bindMemory(to: UInt8.self)
+            for y in Int(local.minY)..<Int(local.maxY) {
+                let fy = min(159, max(0, (Float(y) + Float(content.minY) + 0.5) / 4 - 0.5))
+                let y0 = Int(fy), y1 = min(y0+1, 159), dy = fy-Float(y0)
+                for x in Int(local.minX)..<Int(local.maxX) {
+                    let fx = min(159, max(0, (Float(x) + Float(content.minX) + 0.5) / 4 - 0.5))
+                    let x0 = Int(fx), x1 = min(x0+1, 159), dx = fx-Float(x0)
+                    let top = logits[y0*160+x0]*(1-dx) + logits[y0*160+x1]*dx
+                    let bottom = logits[y1*160+x0]*(1-dx) + logits[y1*160+x1]*dx
+                    if top*(1-dy) + bottom*dy > 0 { pixels[y*w+x] = 255; found = true }
+                }
+            }
+        }
+        if found {
+            let rect = CGRect(x: local.minX/content.width, y: 1-local.maxY/content.height,
+                              width: local.width/content.width, height: local.height/content.height)
+            regions.append(rect); trace.findings.append(Finding(name + " person", Double(field(4)), rect))
+        }
+    }
+    guard !regions.isEmpty else { return nil }
+    return SelectedMatte(image: CIImage(bitmapData: mask, bytesPerRow: w, size: CGSize(width: w, height: h), format: .L8, colorSpace: nil), regions: regions)
+}
+
+/// Keep connected low-threshold edges only when the component has a high-confidence
+/// core. This preserves faint boundaries while rejecting isolated noisy pixels.
+private func components(_ probabilities: [Float], width w: Int, height h: Int, seed: Float, edge: Float,
+                        minimum: Int, label: String, trace: ScanTimings) -> SelectedMatte? {
+    var state = probabilities.map { $0 >= edge ? UInt8(1) : 0 }, mask = Data(count: w*h)
+    var regions = [CGRect](), queue = [Int]()
+    for i in probabilities.indices where state[i] == 1 && probabilities[i] >= seed {
+        queue.removeAll(keepingCapacity: true); queue.append(i); state[i] = 0
+        var head = 0, peak = probabilities[i], left = w, right = 0, top = h, bottom = 0
+        while head < queue.count {
+            let v = queue[head]; head += 1
+            let x = v % w, y = v / w
+            peak = max(peak, probabilities[v])
+            left = min(left,x); right = max(right,x); top = min(top,y); bottom = max(bottom,y)
+            for ny in max(0,y-1)...min(h-1,y+1) {
+                for nx in max(0,x-1)...min(w-1,x+1) where state[ny*w+nx] == 1 {
+                    state[ny*w+nx] = 0; queue.append(ny*w+nx)
+                }
+            }
+        }
+        guard queue.count >= minimum else { continue }
+        for v in queue { mask[v] = 255 }
+        let box = CGRect(x: CGFloat(left)/CGFloat(w), y: CGFloat(h-1-bottom)/CGFloat(h),
+                         width: CGFloat(right-left+1)/CGFloat(w), height: CGFloat(bottom-top+1)/CGFloat(h))
+        trace.findings.append(Finding(label, Double(peak), box)); regions.append(box)
+    }
+    guard !regions.isEmpty else { return nil }
+    return SelectedMatte(image: CIImage(bitmapData: mask, bytesPerRow: w, size: CGSize(width: w, height: h), format: .L8, colorSpace: nil), regions: regions)
+}
+
+func skin(_ image: CGImage, policy: Policy, trace: ScanTimings) throws -> SelectedMatte? {
+    let (output, _) = try predict(image, name: "SelfieSkin", edge: 256, letterbox: false)
+    guard let raw = output.featureValue(for: "skin")?.multiArrayValue, raw.shape.map(\.intValue) == [1,1,256,256] else {
+        throw FilterError.message("Unexpected skin probability map.")
+    }
+    trace.next("skin components")
+    let prob = try Tensor(raw)
+    let values = (0..<65536).map { prob.value(($0 / 256)*prob.strides[2] + ($0 % 256)*prob.strides[3]) }
+    return components(values, width: 256, height: 256, seed: Float(policy.skinSeed), edge: Float(policy.skinEdge),
+                      minimum: policy.minimumSkinPixels, label: "MediaPipe body/face skin", trace: trace)
+}
+
+func fastVision(_ image: CGImage, trace: ScanTimings) throws -> SelectedMatte? {
+    let buffer = try visionMatte(image, quality: .fast)
+    let w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer)
+    guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { throw ScanFailure.unsupported }
+    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+    guard let base = CVPixelBufferGetBaseAddress(buffer) else { throw ScanFailure.unsupported }
+    let stride = CVPixelBufferGetBytesPerRow(buffer), bytes = base.assumingMemoryBound(to: UInt8.self)
+    let values = (0..<w*h).map { Float(bytes[($0/w)*stride + $0%w]) / 255 }
+    return components(values, width: w, height: h, seed: 0.85, edge: 0.50, minimum: 8, label: "Vision person matte", trace: trace)
+}

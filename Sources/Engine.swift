@@ -1,0 +1,185 @@
+import CoreImage
+import ImageIO
+import UniformTypeIdentifiers
+import Foundation
+
+struct ResultFile: Identifiable {
+    let id = UUID()
+    let summary: Summary
+    let output, preview: URL?
+    let log: URL
+    let firstFrame: FrameRecord?
+    func exportReport(to url: URL) throws {
+        // Stream the frame log so a long movie need never be held in RAM.
+        let staging = url.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        try Data(("{\"summary\":" + pretty(summary) + ",\"frames\":[\n").utf8).write(to: staging)
+        let out = try FileHandle(forWritingTo: staging); defer { try? out.close() }
+        try out.seekToEnd()
+        let source = try FileHandle(forReadingFrom: log); defer { try? source.close() }
+        var pending = Data(), first = true
+        while let data = try source.read(upToCount: 65536), !data.isEmpty {
+            pending.append(data)
+            while let nl = pending.firstIndex(of: 10) {
+                if !first { try out.write(contentsOf: Data(",\n".utf8)) }
+                try out.write(contentsOf: pending[..<nl]); first = false
+                pending.removeSubrange(...nl)
+            }
+        }
+        try out.write(contentsOf: Data("\n]}\n".utf8)); try out.synchronize()
+        if FileManager.default.fileExists(atPath: url.path) { _ = try FileManager.default.replaceItemAt(url, withItemAt: staging) }
+        else { try FileManager.default.moveItem(at: staging, to: url) }
+    }
+}
+let workRoot = FileManager.default.temporaryDirectory.appendingPathComponent("FilterOnly-" + UUID().uuidString)
+
+final class Job {
+    let folder: URL
+    let records: FileHandle
+    let start = clockMS()
+    var summary: Summary
+    var firstFrame: FrameRecord?
+    var preview: URL?
+    var previewIsMasked = false
+    init(file: URL, settings: Settings, policy: Policy, expected: String?) throws {
+        folder = workRoot.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let log = folder.appendingPathComponent("frames.jsonl")
+        try Data().write(to: log); records = try FileHandle(forWritingTo: log)
+        summary = Summary(file: file.lastPathComponent, settings: settings, policy: policy, expected: expected)
+    }
+    func time<T>(_ stage: String, _ work: () throws -> T) rethrows -> T {
+        let t = clockMS()
+        defer {
+            let elapsed = clockMS()-t
+            if let i = summary.stages.firstIndex(where: { $0.stage == stage }) {
+                summary.stages[i] = Measurement(stage: stage, ms: summary.stages[i].ms + elapsed)
+            } else { summary.stages.append(Measurement(stage: stage, ms: elapsed)) }
+        }
+        return try work()
+    }
+    func record(_ f: FrameRecord) throws {
+        var data = try JSONEncoder().encode(f); data.append(10); try records.write(contentsOf: data)
+        summary.frames += 1
+        if f.decision == "Masked" { summary.maskedFrames += 1 }
+        if firstFrame == nil || (f.decision == "Masked" && firstFrame?.decision != "Masked") { firstFrame = f }
+        for m in f.models { summary.models[m.stage, default: 0] += m.ms }
+    }
+    /// Returns nil only after every selected detector ran successfully and cleared this frame.
+    func frame(_ thumbnail: CGImage, size: CGSize, time: Double? = nil,
+               fullImage: () throws -> CIImage) throws -> CIImage? {
+        let trace = ScanTimings(), started = clockMS(), index = summary.frames + 1
+        let settings = summary.settings, policy = summary.policy
+        var reason = "", painted: CIImage?, state = "Failed"
+        do {
+            try ScanTimings.recording(trace) {
+                var mattes = [SelectedMatte](), faces = [CGRect](), reasons = [String]()
+                if settings.target != .skin {
+                    trace.next("person detection")
+                    switch settings.profile {
+                    case .reference:
+                        if let found = try recognize(thumbnail, longestEdge: Int(max(size.width,size.height)), settings: settings.environment, trace: trace) {
+                            mattes += found.mattes; faces += found.faces
+                        }
+                        reasons.append(trace.recognition ?? "Proxy reference completed.")
+                    case .vision, .fast, .detail:
+                        let person = settings.profile == .vision ? try fastVision(thumbnail, trace: trace)
+                            : try yolo(thumbnail, profile: settings.profile, policy: policy, trace: trace)
+                        if let person { mattes.append(person) }
+                        reasons.append("\(person?.regions.count ?? 0) person regions from \(settings.profile.rawValue)")
+                    }
+                }
+                if settings.target != .people {
+                    trace.next("exposed skin detection")
+                    let found = try skin(thumbnail, policy: policy, trace: trace)
+                    if let found { mattes.append(found) }
+                    reasons.append("\(found?.regions.count ?? 0) skin regions (seed \(policy.skinSeed), edge \(policy.skinEdge), minimum \(policy.minimumSkinPixels) px)")
+                }
+                reason = reasons.joined(separator: " · ")
+                if !mattes.isEmpty || !faces.isEmpty {
+                    trace.next("full-resolution decode")
+                    let original = try fullImage()
+                    painted = try compose(original, people: ConfirmedPeople(mattes: mattes, faces: faces),
+                                          opaqueJPEG: false, settings: settings.environment, trace: trace)
+                }
+                state = painted == nil ? "Clear" : "Masked"
+            }
+        } catch {
+            reason = trace.phase + " · " + error.localizedDescription
+            trace.next("failed")
+            try record(FrameRecord(index: index, width: Int(size.width), height: Int(size.height), timestampSeconds: time,
+                                   decision: state, reason: reason, ms: clockMS()-started, stages: trace.stages, models: trace.models, findings: trace.findings))
+            throw FilterError.message(reason)
+        }
+        trace.next("complete")
+        try record(FrameRecord(index: index, width: Int(size.width), height: Int(size.height), timestampSeconds: time,
+                               decision: state, reason: reason, ms: clockMS()-started, stages: trace.stages, models: trace.models, findings: trace.findings))
+        if preview == nil || painted != nil && !previewIsMasked {
+            let source = painted ?? CIImage(cgImage: thumbnail)
+            let scale = min(1.0, 820 / max(source.extent.width,source.extent.height))
+            let image = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            if let png = context.pngRepresentation(of: image, format: .RGBA8, colorSpace: rgb) {
+                let url = folder.appendingPathComponent("preview.png"); try png.write(to: url); preview = url
+                previewIsMasked = painted != nil
+            }
+        }
+        return painted
+    }
+
+    func finish(output: URL?, error: Error?) -> ResultFile {
+        try? records.close()
+        if let error { summary.decision = "Failed"; summary.reason = error.localizedDescription }
+        else {
+            summary.decision = summary.maskedFrames > 0 ? "Masked" : "Clear"
+            summary.reason = summary.frames == 1 ? firstFrame?.reason ?? "" : "\(summary.maskedFrames) of \(summary.frames) frames or pages masked."
+        }
+        summary.totalMS = clockMS()-start
+        return ResultFile(summary: summary, output: error == nil ? output : nil, preview: error == nil ? preview : nil,
+                          log: folder.appendingPathComponent("frames.jsonl"), firstFrame: firstFrame)
+    }
+}
+
+func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? = nil) async throws -> ResultFile {
+    let job = try Job(file: url, settings: settings, policy: policy, expected: expected)
+    do {
+        try Task.checkCancellation()
+        let input = job.folder.appendingPathComponent("source").appendingPathExtension(url.pathExtension)
+        try job.time("Snapshot input") { try FileManager.default.copyItem(at: url, to: input) }
+        let mediaType = UTType(filenameExtension: url.pathExtension)
+        let out: URL
+        if mediaType?.conforms(to: .movie) == true || ["mkv","webm","m4v","ts","mts"].contains(url.pathExtension.lowercased()) {
+            out = try await movie(input, job: job)
+        } else if mediaType?.conforms(to: .audio) == true {
+            throw FilterError.message("This audio file has no supported visual track. Open its artwork as an image.")
+        } else if url.pathExtension.lowercased() == "svg" {
+            job.summary.inputType = "SVG"
+            let rendered = try job.time("Rasterize SVG") { try renderSVG(input, folder: job.folder) }
+            out = try rasters(rendered, job: job, original: input)
+        } else if mediaType == .pdf || (try? prefix(input, length: 5)) == Data("%PDF-".utf8) {
+            out = try pdf(input, job: job)
+        } else { out = try rasters(input, job: job, original: input) }
+        try Task.checkCancellation()
+        job.summary.outputType = out.pathExtension.uppercased()
+        return job.finish(output: out, error: nil)
+    } catch { return job.finish(output: nil, error: error) }
+}
+
+func prefix(_ url: URL, length: Int) throws -> Data {
+    let f = try FileHandle(forReadingFrom: url); defer { try? f.close() }
+    return try f.read(upToCount: length) ?? Data()
+}
+func validateSize(_ width: Int, _ height: Int) throws {
+    guard width > 0, height > 0, width <= 80_000_000 / height else {
+        throw FilterError.message("Invalid dimensions or frame exceeds the 80 megapixel working limit.")
+    }
+}
+func cg(_ image: CIImage) throws -> CGImage {
+    guard let result = context.createCGImage(image, from: image.extent, format: .RGBA8, colorSpace: rgb) else {
+        throw FilterError.message("Core Image could not render this frame.")
+    }
+    return result
+}
+func scaled(_ image: CIImage, edge: CGFloat) throws -> CGImage {
+    let scale = min(1, edge / max(image.extent.width,image.extent.height))
+    return try cg(image.transformed(by: CGAffineTransform(scaleX: scale, y: scale)))
+}

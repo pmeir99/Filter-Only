@@ -1,0 +1,9 @@
+Eileen Collins and Mae Jemison portraits: NASA, US government public-domain photographs.
+https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.astronaut
+https://commons.wikimedia.org/wiki/File:Mae_Carol_Jemison.jpg
+Coffee: Rachel Michetti, CC0. Rocket: SpaceX (public domain), via scikit-image.
+https://scikit-image.org/docs/stable/api/skimage.data.html
+Right hand front: MixPG, Creative Commons Attribution 4.0 International.
+https://commons.wikimedia.org/wiki/File:Right_hand_front.jpg
+https://creativecommons.org/licenses/by/4.0/
+Sample derivatives resize, re-encode, rotate and combine these images for format and recognition testing.

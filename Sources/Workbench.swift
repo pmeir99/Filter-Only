@@ -1,0 +1,266 @@
+import AppKit
+import AVKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+@MainActor final class Workbench: ObservableObject {
+    @Published var results = [ResultFile](), selected: UUID?, busy = false, progress = ""
+    @Published var settings: Settings { didSet { if let d = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(d,forKey:"filter.settings") } } }
+    @Published var message: String?, release: GitRelease?, updating = false, bench = [BenchRow]()
+    @Published var autoConfig = UserDefaults.standard.bool(forKey:"filter.autoConfig") {
+        didSet { UserDefaults.standard.set(autoConfig,forKey:"filter.autoConfig") }
+    }
+    var task: Task<Void,Never>?
+    var current: ResultFile? { results.first { $0.id == selected } }
+    init() {
+        settings = UserDefaults.standard.data(forKey:"filter.settings").flatMap { try? JSONDecoder().decode(Settings.self,from:$0) } ?? Settings()
+    }
+    func open() {
+        let p = NSOpenPanel(); p.allowsMultipleSelection = true; p.canChooseDirectories = false
+        if p.runModal() == .OK { run(p.urls.map { ($0, nil) }) }
+    }
+    func samples(compare: Bool = false) {
+        do {
+            let samples = try Sample.all()
+            if compare { compareProfiles(samples); return }
+            run(samples.map { ($0.url,$0.expected(settings.target)) })
+        } catch { message = error.localizedDescription }
+    }
+    func add(_ result: ResultFile) {
+        results.append(result); selected = result.id
+    }
+    func run(_ list: [(URL,String?)]) {
+        guard !busy, !list.isEmpty else { return }
+        let chosen = settings
+        busy = true; progress = "Preparing images…"
+        task = Task {
+            defer { busy = false; progress = ""; task = nil }
+            do {
+                let policy = try Policy.current()
+                for (i,item) in list.enumerated() {
+                    try Task.checkCancellation()
+                    progress = "\(i+1) of \(list.count) · \(item.0.lastPathComponent)"
+                    add(try await pipeline(item.0,settings:chosen,policy:policy,expected:item.1))
+                }
+            } catch is CancellationError {} catch { message = error.localizedDescription }
+        }
+    }
+    func compareProfiles(_ samples: [Sample]) {
+        guard !busy else { return }
+        // Two passes over independent stills keep video encode time out of photo percentiles.
+        let photos = samples.filter { ["portrait.jpg","jemison.webp","palm.png","coffee.tiff","rocket.bmp","two-people.jpg","thumbnail.png","alpha.png"].contains($0.file) }
+        let chosen = settings
+        busy = true; bench = []
+        task = Task {
+            defer { busy = false; progress = ""; task = nil }
+            do {
+                let policy = try Policy.current()
+                for profile in (chosen.target == .skin ? [chosen.profile] : Profile.allCases) {
+                    var config = chosen; config.profile = profile
+                    for pass in ["First pass","Repeat"] {
+                        var summaries = [Summary]()
+                        for (i,sample) in photos.enumerated() {
+                            try Task.checkCancellation()
+                            progress = "\(profile.rawValue) · \(pass) · \(i+1)/\(photos.count)"
+                            let result = try await pipeline(sample.url,settings:config,policy:policy,expected:sample.expected(config.target))
+                            summaries.append(result.summary); add(result)
+                        }
+                        bench.append(benchmarkRow(profile:profile,pass:pass,results:summaries))
+                    }
+                }
+            } catch is CancellationError {} catch { message = error.localizedDescription }
+        }
+    }
+    func export(_ result: ResultFile, report: Bool) {
+        let p = NSSavePanel()
+        let stem = URL(fileURLWithPath:result.summary.file).deletingPathExtension().lastPathComponent
+        guard report || result.output != nil else { return }
+        p.nameFieldStringValue = stem + (report ? "-report.json" : "-filtered." + (result.output?.pathExtension ?? "png"))
+        if p.runModal() == .OK, let url = p.url {
+            do {
+                if report { try result.exportReport(to:url) }
+                else if let source = result.output {
+                    let tmp = url.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+                    defer { try? FileManager.default.removeItem(at:tmp) }
+                    try FileManager.default.copyItem(at:source,to:tmp)
+                    if FileManager.default.fileExists(atPath:url.path) { _ = try FileManager.default.replaceItemAt(url,withItemAt:tmp) }
+                    else { try FileManager.default.moveItem(at:tmp,to:url) }
+                }
+            } catch { message = error.localizedDescription }
+        }
+    }
+    func checkConfig(quiet: Bool = false) {
+        Task { do { let status = try await Policy.refresh(); if !quiet { message = status } }
+               catch { if !quiet { message = error.localizedDescription } } }
+    }
+    func checkApp() {
+        updating = true
+        Task { defer { updating = false }
+            do { release = try await Updates.check(); if release == nil { message = "Filter Only is up to date." } }
+            catch { message = error.localizedDescription }
+        }
+    }
+    func install() {
+        guard let candidate = release else { return }; release = nil; updating = true
+        Task { defer { updating = false }; do { try await Updates.install(candidate) } catch { message = error.localizedDescription } }
+    }
+}
+
+private func elapsed(_ ms: Double) -> String { ms.formatted(.number.precision(.fractionLength(1))) + " ms" }
+struct Studio: View {
+    @ObservedObject var model: Workbench
+    @State private var showSettings = false, showBench = false, dragging = false
+    var body: some View {
+        NavigationSplitView {
+            List(selection:$model.selected) {
+                ForEach(model.results) { result in
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(result.summary.file).lineLimit(1)
+                        HStack { Text(result.summary.decision); Spacer(); Text(elapsed(result.summary.totalMS)).monospacedDigit() }
+                            .font(.caption).foregroundStyle(.secondary)
+                    }.tag(result.id).padding(.vertical,3)
+                }
+            }.navigationTitle("Results").navigationSplitViewColumnWidth(min:175,ideal:210,max:300)
+        } detail: {
+            VStack(spacing:0) {
+                if let result = model.current {
+                    HSplitView {
+                        VStack(spacing:12) {
+                            if let preview = result.preview, let image = NSImage(contentsOf:preview) {
+                                Image(nsImage:image).resizable().interpolation(.high).scaledToFit().padding(22)
+                            } else { Image(systemName:"exclamationmark.triangle").font(.largeTitle).foregroundStyle(.secondary) }
+                            if let out = result.output, result.summary.inputType.hasPrefix("Video") || result.summary.frames > 1 {
+                                Button("Open filtered file") { NSWorkspace.shared.open(out) }.padding(.bottom,12)
+                            }
+                        }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                        Inspector(result:result,model:model).frame(minWidth:250,idealWidth:290,maxWidth:380)
+                    }
+                } else {
+                    VStack(spacing:18) {
+                        Image(systemName:"photo.on.rectangle.angled").font(.system(size:52,weight:.light)).foregroundStyle(.teal)
+                        Text("Filter a photo or video").font(.system(size:26,weight:.semibold))
+                        Text("Drop files here, or try the built-in sample set.").foregroundStyle(.secondary)
+                        HStack { Button("Open files…") { model.open() }.buttonStyle(.borderedProminent)
+                            Button("Run samples") { model.samples() } }.disabled(model.busy)
+                    }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                }
+                Divider()
+                HStack {
+                    if model.busy { ProgressView().controlSize(.small); Text(model.progress).lineLimit(1); Spacer(); Button("Cancel") { model.task?.cancel() } }
+                    else { Text(model.settings.target.rawValue); Text("·"); Text(model.settings.target == .skin ? "MediaPipe skin" : model.settings.profile.rawValue); Spacer(); Text("\(model.results.count) results") }
+                }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,14).frame(height:33)
+            }
+        }
+        .frame(minWidth:870,minHeight:530)
+        .onDrop(of:[UTType.fileURL],isTargeted:$dragging) { providers in
+            guard !model.busy else { return false }
+            Task { @MainActor in
+                var urls = [URL]()
+                for provider in providers {
+                    if let data = try? await withCheckedThrowingContinuation({ (c: CheckedContinuation<Data, Error>) in
+                        provider.loadDataRepresentation(forTypeIdentifier:UTType.fileURL.identifier) { d,e in
+                            if let d { c.resume(returning:d) } else { c.resume(throwing:e ?? ScanFailure.unsupported) }
+                        }
+                    }), let url = URL(dataRepresentation:data,relativeTo:nil), url.isFileURL { urls.append(url) }
+                }
+                model.run(urls.map { ($0,nil) })
+            }; return true
+        }.overlay { if dragging { RoundedRectangle(cornerRadius:10).stroke(.teal,lineWidth:3).allowsHitTesting(false) } }
+        .toolbar {
+            Button { model.open() } label: { Label("Open files",systemImage:"plus") }.disabled(model.busy).keyboardShortcut("o")
+            Menu { Button("Run all samples") { model.samples() }.disabled(model.busy)
+                Button("Compare filters on samples") { model.samples(compare:true); showBench = true }.disabled(model.busy)
+                if !model.bench.isEmpty { Button("View comparison") { showBench = true } }
+            } label: { Label("Sample tests",systemImage:"square.stack.3d.up") }
+            Button { showSettings = true } label: { Label("Filter settings",systemImage:"slider.horizontal.3") }
+        }
+        .sheet(isPresented:$showSettings) { Preferences(model:model) }
+        .sheet(isPresented:$showBench) { Comparison(model:model) }
+        .alert("Filter Only",isPresented:Binding(get:{model.message != nil},set:{if !$0 { model.message = nil }})) { Button("OK") {} } message:{Text(model.message ?? "")}
+        .alert("Install \(model.release?.tag_name ?? "")?",isPresented:Binding(get:{model.release != nil},set:{if !$0 { model.release = nil }})) {
+            Button("Download and restart") { model.install() }; Button("Cancel",role:.cancel) {}
+        } message:{ Text("The verified GitHub build will replace this copy and reopen Filter Only.") }
+    }
+}
+
+struct Inspector: View {
+    let result: ResultFile; @ObservedObject var model: Workbench
+    var body: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:15) {
+                Text(result.summary.decision).font(.title2.bold()).foregroundStyle(result.summary.decision == "Failed" ? Color.orange : Color.primary)
+                Text(result.summary.reason).font(.callout).textSelection(.enabled)
+                if let expected = result.summary.expected { Text("Expected \(expected) · " + (expected == result.summary.decision ? "Match" : "Mismatch")).font(.callout.bold()) }
+                Divider()
+                LabeledContent("Total",value:elapsed(result.summary.totalMS)).font(.headline)
+                LabeledContent("Format",value:result.summary.inputType)
+                LabeledContent("Frames / pages",value:"\(result.summary.frames)")
+                LabeledContent("Configuration",value:"r\(result.summary.policy.revision)")
+                if let f = result.firstFrame { Text("Preview · Frame \(f.index) · \(f.width) × \(f.height)").font(.caption).foregroundStyle(.secondary) }
+                if !result.summary.models.isEmpty { Divider(); Text("Model time").font(.headline)
+                    ForEach(result.summary.models.keys.sorted(),id:\.self) { key in
+                        LabeledContent(key,value:elapsed(result.summary.models[key] ?? 0)).font(.caption)
+                    }
+                }
+                if !result.summary.stages.isEmpty { DisclosureGroup("File stages") {
+                    ForEach(result.summary.stages.indices,id:\.self) { i in LabeledContent(result.summary.stages[i].stage,value:elapsed(result.summary.stages[i].ms)).font(.caption) }
+                } }
+                Button("Save filtered copy…") { model.export(result,report:false) }.disabled(result.output == nil)
+                Button("Export full JSON report…") { model.export(result,report:true) }
+            }.padding(16).frame(maxWidth:.infinity,alignment:.leading)
+        }.background(Color(nsColor:.controlBackgroundColor))
+    }
+}
+struct Preferences: View {
+    @ObservedObject var model: Workbench; @Environment(\.dismiss) var dismiss
+    var body: some View {
+        VStack(alignment:.leading) {
+            Text("Filter settings").font(.title2.bold()).padding([.horizontal,.top])
+            Form {
+                Section("Recognition") {
+                    Picker("Target",selection:$model.settings.target) { ForEach(Target.allCases,id:\.self) { Text($0.rawValue) } }
+                    Picker("People model",selection:$model.settings.profile) { ForEach(Profile.allCases,id:\.self) { Text($0.rawValue) } }.disabled(model.settings.target == .skin)
+                }
+                Section("Mask") {
+                    Picker("Treatment",selection:$model.settings.style) { ForEach(Style.allCases,id:\.self) { Text($0.rawValue) } }
+                    Picker("Geometry",selection:$model.settings.shape) { ForEach(Shape.allCases,id:\.self) { Text($0.rawValue) } }
+                    if model.settings.style == .solid {
+                        ColorPicker("Paint color",selection:Binding(get:{
+                            let hex = UInt32(model.settings.color,radix:16) ?? 0x222222
+                            return Color(red:Double(hex>>16&255)/255,green:Double(hex>>8&255)/255,blue:Double(hex&255)/255)
+                        },set:{ color in
+                            if let c = NSColor(color).usingColorSpace(.sRGB) { model.settings.color = String(format:"%02x%02x%02x",Int((c.redComponent*255).rounded()),Int((c.greenComponent*255).rounded()),Int((c.blueComponent*255).rounded())) }
+                        }),supportsOpacity:false)
+                    } else if model.settings.style == .blur { Slider(value:$model.settings.strength,in:0.05...1) { Text("Blur strength") } }
+                    else { Slider(value:$model.settings.pixelSize,in:0.05...1) { Text("Block size") } }
+                    Slider(value:$model.settings.margin,in:0...0.2) { Text("Extra margin · \(Int(model.settings.margin*100))%") }
+                }
+                Section("GitHub updates") {
+                    Toggle("Check configuration at launch",isOn:$model.autoConfig)
+                    HStack { Button("Refresh configuration") { dismiss(); model.checkConfig() }; Button("Check app version…") { dismiss(); model.checkApp() }.disabled(model.updating || model.busy) }
+                }
+            }.formStyle(.grouped)
+            HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }.padding([.horizontal,.bottom])
+        }.frame(width:520,height:550)
+    }
+}
+struct Comparison: View {
+    @ObservedObject var model: Workbench; @Environment(\.dismiss) var dismiss
+    var body: some View {
+        VStack(alignment:.leading,spacing:16) {
+            Text("Sample comparison").font(.title2.bold())
+            Text("Eight still images per pass. Times include opening the file, filtering and producing the result.").foregroundStyle(.secondary)
+            Grid(alignment:.leading,horizontalSpacing:16,verticalSpacing:8) {
+                GridRow { Text("Model / pass"); Text("Match"); Text("Miss"); Text("False mask"); Text("Error"); Text("Median"); Text("p95") }.font(.caption.bold())
+                ForEach(model.bench.indices,id:\.self) { i in let r = model.bench[i]
+                    GridRow { Text(r.profile+" · "+r.pass); Text("\(r.expectedMatches)/\(r.files)"); Text("\(r.missed)"); Text("\(r.falseMasks)"); Text("\(r.errors)"); Text(elapsed(r.medianMS)); Text(elapsed(r.p95MS)) }.font(.callout)
+                }
+            }
+            if model.busy { Text(model.progress).font(.caption) }
+            HStack { if !model.bench.isEmpty { Button("Save comparison…") {
+                let p = NSSavePanel(); p.nameFieldStringValue = "filter-comparison.json"
+                if p.runModal() == .OK, let u = p.url { do { try pretty(model.bench).write(to:u,atomically:true,encoding:.utf8) } catch { model.message = error.localizedDescription } }
+            } }; Spacer(); Button("Done") { dismiss() } }
+        }.padding(24).frame(minWidth:650)
+    }
+}

@@ -1,0 +1,36 @@
+# Filter Only
+
+Filter Only is a native macOS workbench for filtering photos, animations, documents and movies you open or drop into the window. Images and model inference stay on your Mac. It starts without network access, model downloads, browser extensions or system configuration.
+
+**[Download Filter Only for Apple silicon](https://github.com/pmeir99/Filter-Only/releases/latest/download/Filter-Only.zip)** · [Release results](https://github.com/pmeir99/Filter-Only/releases) · [Format and model reference](docs/reference.md)
+
+## Use the app
+
+1. Unzip the release, move **Filter Only** to Applications and open it. The minimum version is macOS 14. Personal builds are ad-hoc signed. macOS may require approval in System Settings → Privacy & Security on the first launch.
+2. Click **Open files** or drop local files. The default scans for both people and exposed skin. **Filter settings** lets you select a person profile, filter only people or skin, and choose solid paint, Gaussian blur or pixelation. Choose silhouettes or rectangles, a paint color, blur strength, block size and extra margin.
+3. Select a result. **Clear** preserves the admitted input bytes. **Masked** offers a new filtered file. **Failed** reports the error and withholds the export. The input file stays intact. For an animation, PDF or movie the preview selects the first masked frame when available. **Open filtered file** opens the full result.
+4. Use **Save filtered copy** or **Export full JSON report**. The report records app build, Mac model, OS, thresholds, settings, per-stage milliseconds, model invocations, decisions and normalized bounding boxes. Frame and file times overlap with the model times. The file total includes snapshot, decoding, inference, preview, rendering and encoding. It ends before the UI draws the result.
+
+## Sample tests and benchmarks
+
+**Sample tests → Run all samples** includes NASA portraits, a hand close-up, multiple people, a thumbnail, an EXIF-rotated photo, warm-colored merchandise, transparency, SVG artwork, a photo embedded in SVG, multi-frame files, a two-page PDF and a movie with audio. The built-in gallery works offline. Each result shows the expected decision, actual decision and any mismatch.
+
+**Compare filters on samples** runs the same eight still images twice per profile. It reports median and p95 end-to-end times, misses, false masks and processing failures. The second pass reuses loaded models. A first pass in an existing session can already be warm. Every test performs real inference. For cold-start comparisons, launch a fresh app. Each release includes the same measurements from its actual build Mac. [Recognition and benchmark methodology](docs/recognition.md)
+
+## Updates
+
+Choose **Check for app updates** in the application menu or **Filter settings → Check app version**. The installed app downloads the tested release, checks the published size and SHA-256, verifies the GitHub Actions signing identity against a bundled trust root, validates the macOS signature and app version, and swaps the app on the same volume. A failed launch restores the previous version. The first installation is manual.
+
+Choose **Refresh configuration** to fetch the small declarative [filter configuration](Configuration/filter.json) on its own. Optionally check at launch. Higher revisions within supported bounds are saved atomically for subsequent scans. The current scan keeps its original settings. An offline launch uses the last valid configuration or the bundled default. Threshold changes require only a configuration revision. Changes to Swift, model weights and codecs ship through a verified app release.
+
+## Build and verify
+
+On an Apple silicon Mac with Xcode command line tools and Python 3.12, create a virtual environment, install `Tools/requirements.txt`, and run `bash build.sh`. Build-time downloads are pinned by SHA-256. The app bundles its compiled models, sample files, SVG rasterizer and update verifier. To run the same end-to-end checks as CI, use:
+
+```sh
+"dist/Filter Only.app/Contents/MacOS/FilterOnly" --verify dist/diagnostics
+```
+
+On a code push to main, GitHub requests independent Apple silicon runs. The first runner to acquire the atomic claim cancels its siblings before checkout and compilation. The coordinator also cancels late-arriving runs. The winner builds and tests the relocated release ZIP. Only the coordinator's publishing job attests and releases that archive. Configuration and documentation edits can ship independently. [Build runs](https://github.com/pmeir99/Filter-Only/actions/workflows/build.yml)
+
+[Sample credits and model notices](Licenses) · [Original proxy implementation](https://github.com/pmeir99/Mac-Proxy-Filter)

@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "revision": 1,
+  "personConfidence": 0.25,
+  "skinSeed": 0.90,
+  "skinEdge": 0.55,
+  "minimumSkinPixels": 16
+}

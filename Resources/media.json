@@ -1,0 +1,9 @@
+{
+  "JPEG, PNG, HEIC, AVIF, WebP, BMP, camera RAW and other Image I/O stills": "Use the codecs available on this Mac. Keep clear bytes. Export a masked still as PNG.",
+  "Static SVG": "Render self-contained paths and embedded raster images with resvg. A positive result becomes PNG. Dynamic elements and external dependencies report a failure.",
+  "GIF, APNG and timed multi-frame images": "Inspect each frame. Masked animations are exported as APNG with frame delays and loop metadata.",
+  "Multi-page TIFF, ICO and other image collections": "Inspect each representation. Export masked collections as multi-image TIFF.",
+  "PDF": "Inspect every rendered static page. Masked PDFs flatten all pages at 144 dpi. Encrypted, annotated or interactive documents may require a flattened input.",
+  "MOV, MP4, M4V and other AVFoundation-decodable movies": "Read every video sample in presentation order. Masked movies use H.264 MOV and retain readable audio tracks and timing.",
+  "Audio-only and unsupported streams": "Report an explicit unsupported result. No filtered output is offered."
+}

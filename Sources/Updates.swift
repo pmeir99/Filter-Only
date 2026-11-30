@@ -1,0 +1,70 @@
+import AppKit
+import CryptoKit
+
+struct GitRelease: Decodable {
+    struct Asset: Decodable { let name: String; let size: Int64; let digest: String?; let browser_download_url: URL }
+    let tag_name: String, draft: Bool, prerelease: Bool
+    let assets: [Asset]
+}
+enum Updates {
+    static let repo = "pmeir99/Filter-Only", bundleID = "com.pmeir99.filter-only"
+    static func check() async throws -> GitRelease? {
+        let (data, response) = try await URLSession.shared.data(from: URL(string:"https://api.github.com/repos/" + repo + "/releases/latest")!)
+        if (response as? HTTPURLResponse)?.statusCode == 404 { return nil }
+        try success(response)
+        let r = try JSONDecoder().decode(GitRelease.self,from:data)
+        let current = Int(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "") ?? 0
+        guard !r.draft, !r.prerelease, r.tag_name.hasPrefix("v1.0."), let number = Int(r.tag_name.dropFirst(5)), number > current else { return nil }
+        return r
+    }
+    static func success(_ r: URLResponse) throws {
+        guard (r as? HTTPURLResponse)?.statusCode == 200 else { throw FilterError.message("GitHub returned HTTP \((r as? HTTPURLResponse)?.statusCode ?? 0).") }
+    }
+    static func fetch(_ name: String, from release: GitRelease, to dest: URL) async throws {
+        let expected = "https://github.com/" + repo + "/releases/download/" + release.tag_name + "/" + name
+        guard let a = release.assets.first(where: { $0.name == name && $0.browser_download_url.absoluteString == expected }),
+              a.size > 0, a.size <= 512*1024*1024, let digest = a.digest else { throw FilterError.message("The release is missing a verified " + name) }
+        let (file,response) = try await URLSession.shared.download(from:a.browser_download_url)
+        try success(response)
+        let reader = try FileHandle(forReadingFrom:file); defer { try? reader.close() }
+        var hash = SHA256(), size: Int64 = 0
+        while let b = try reader.read(upToCount:1<<20), !b.isEmpty { hash.update(data:b); size += Int64(b.count) }
+        let value = hash.finalize().map { String(format:"%02x",$0) }.joined()
+        guard size == a.size, "sha256:" + value == digest else { throw FilterError.message("Release asset integrity check failed.") }
+        try FileManager.default.moveItem(at:file,to:dest)
+    }
+    static func run(_ cmd: URL, _ args: [String]) throws {
+        let p = Process(); p.executableURL = cmd; p.arguments = args
+        p.standardOutput = FileHandle.nullDevice
+        try p.run(); p.waitUntilExit()
+        guard p.terminationStatus == 0 else { throw FilterError.message("Update verification failed at " + cmd.lastPathComponent + ".") }
+    }
+    static func install(_ release: GitRelease) async throws {
+        let fm = FileManager.default, app = Bundle.main.bundleURL, token = UUID().uuidString
+        let parent = app.deletingLastPathComponent(), stage = parent.appendingPathComponent(".FilterOnly-update-" + token)
+        do { try fm.createDirectory(at:stage,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700]) }
+        catch { throw FilterError.message("Move Filter Only to a writable Applications folder and try again.") }
+        do {
+            let archive = stage.appendingPathComponent("Filter-Only.zip"), proof = stage.appendingPathComponent("provenance.json")
+            try await fetch("Filter-Only.zip", from:release,to:archive)
+            try await fetch("provenance.json", from:release,to:proof)
+            let helpers = app.appendingPathComponent("Contents/Helpers")
+            try run(helpers.appendingPathComponent("gh"),["attestation","verify",archive.path,"-R",repo,
+                    "--bundle",proof.path,"--custom-trusted-root",Bundle.main.resourceURL!.appendingPathComponent("trusted_root.jsonl").path,
+                    "--cert-identity","https://github.com/" + repo + "/.github/workflows/build.yml@refs/heads/main","--deny-self-hosted-runners"])
+            try run(URL(fileURLWithPath:"/usr/bin/ditto"),["-x","-k",archive.path,stage.path])
+            let fresh = stage.appendingPathComponent("Filter Only.app")
+            try run(URL(fileURLWithPath:"/usr/bin/codesign"),["--verify","--deep","--strict",fresh.path])
+            guard let b = Bundle(url:fresh), b.bundleIdentifier == bundleID,
+                  release.tag_name == "v1.0." + (b.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "") else {
+                throw FilterError.message("Release version or app identity does not match.")
+            }
+            let helper = stage.appendingPathComponent("replace")
+            try fm.copyItem(at:helpers.appendingPathComponent("replace"),to:helper)
+            let proc = Process(); proc.executableURL = helper
+            proc.arguments = [String(ProcessInfo.processInfo.processIdentifier),app.path,fresh.path,token]
+            try proc.run()
+        } catch { try? fm.removeItem(at:stage); throw error }
+        await MainActor.run { NSApp.terminate(nil) }
+    }
+}

@@ -1,0 +1,90 @@
+import AppKit
+import SwiftUI
+import AVFoundation
+import ImageIO
+
+final class StudioDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.activate(ignoringOtherApps:true)
+        let a = CommandLine.arguments
+        if a.count == 3, a[1] == "--updated", let id = UUID(uuidString:a[2]),
+           (try? Policy.current()) != nil, (try? Sample.all()) != nil {
+            try? Data().write(to:FileManager.default.temporaryDirectory.appendingPathComponent("FilterOnly-ready-"+id.uuidString),options:.atomic)
+        }
+    }
+    func applicationWillTerminate(_ notification: Notification) { try? FileManager.default.removeItem(at:workRoot) }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+struct FilterStudio: App {
+    @NSApplicationDelegateAdaptor(StudioDelegate.self) var delegate
+    @StateObject var model = Workbench()
+    var body: some Scene {
+        Window("Filter Only",id:"studio") { Studio(model:model).task { if model.autoConfig { model.checkConfig(quiet:true) } } }
+            .defaultSize(width:1100,height:690)
+            .commands {
+                CommandGroup(after:.appInfo) { Button("Check for app updates…") { model.checkApp() }.disabled(model.busy || model.updating)
+                    Button("Refresh filter configuration") { model.checkConfig() } }
+            }
+    }
+}
+
+func verifyBundle(_ output: URL) async throws {
+    try FileManager.default.createDirectory(at:output,withIntermediateDirectories:true)
+    defer { try? FileManager.default.removeItem(at:workRoot) }
+    let all = try Sample.all(), policy = try Policy.current()
+    var reports = [Summary](), comparisons = [BenchRow](), faults = [String]()
+    for s in all {
+        let r = try await pipeline(s.url,settings:Settings(),policy:policy,expected:s.expected(.both))
+        reports.append(r.summary)
+        try r.exportReport(to:output.appendingPathComponent(s.file+".json"))
+        print(s.file,r.summary.decision,r.summary.totalMS,r.summary.reason)
+        if r.summary.decision == "Failed" { faults.append(s.file + ": " + r.summary.reason) }
+        if ["portrait.jpg","palm.png","alpha.png","rocket.bmp","embedded.svg","sequence.gif","sequence.apng","sequence.tiff","pages.pdf","with-audio.mp4"].contains(s.file),
+           r.summary.expected != r.summary.decision { faults.append("Unexpected decision for " + s.file) }
+        if r.summary.decision == "Clear", let dest = r.output,
+           try Data(contentsOf:dest) != Data(contentsOf:s.url) { faults.append("Clear bytes changed: " + s.file) }
+        if ["sequence.gif","sequence.apng","sequence.tiff","pages.pdf","with-audio.mp4"].contains(s.file) {
+            let expected = s.file == "pages.pdf" ? 2 : 3
+            if r.summary.frames != expected || r.summary.maskedFrames < 1 { faults.append("Missing page/frame: " + s.file) }
+            if let url = r.output, s.file.hasPrefix("sequence"), let src = CGImageSourceCreateWithURL(url as CFURL,nil), CGImageSourceGetCount(src) != expected {
+                faults.append("Output frame count: " + s.file)
+            }
+            if let url = r.output, s.file == "with-audio.mp4" {
+                let asset = AVURLAsset(url:url)
+                if try await asset.loadTracks(withMediaType:.audio).count != 1 { faults.append("Video lost audio.") }
+                let duration = try await asset.load(.duration)
+                if abs(duration.seconds-1.0)>0.1 { faults.append("Video duration changed.") }
+            }
+        }
+    }
+    let chosen = all.filter { ["portrait.jpg","jemison.webp","palm.png","coffee.tiff","rocket.bmp","two-people.jpg","thumbnail.png","alpha.png"].contains($0.file) }
+    for profile in Profile.allCases {
+        var settings = Settings(); settings.profile = profile
+        for pass in ["First pass","Repeat"] {
+            var result = [Summary]()
+            for s in chosen {
+                let r = try await pipeline(s.url,settings:settings,policy:policy,expected:s.expected(.both))
+                result.append(r.summary)
+                if r.summary.decision == "Failed" { faults.append(profile.rawValue + " · " + s.file + " · " + r.summary.reason) }
+            }
+            comparisons.append(benchmarkRow(profile:profile,pass:pass,results:result))
+        }
+    }
+    let invalid = output.appendingPathComponent("broken.png"); try Data([0,1,2,3]).write(to:invalid)
+    let failed = try await pipeline(invalid,settings:Settings(),policy:policy)
+    if failed.summary.decision != "Failed" || failed.output != nil { faults.append("Invalid input was cleared.") }
+    try pretty(reports).write(to:output.appendingPathComponent("samples.json"),atomically:true,encoding:.utf8)
+    try pretty(comparisons).write(to:output.appendingPathComponent("benchmark.json"),atomically:true,encoding:.utf8)
+    try FileManager.default.removeItem(at:invalid)
+    if !faults.isEmpty { throw FilterError.message(faults.joined(separator:"\n")) }
+}
+let args = CommandLine.arguments
+if args.count == 3 && args[1] == "--verify" {
+    Task {
+        do { try await verifyBundle(URL(fileURLWithPath:args[2])); exit(0) }
+        catch { FileHandle.standardError.write(Data((error.localizedDescription+"\n").utf8)); exit(1) }
+    }
+    dispatchMain()
+} else {
+    FilterStudio.main()
+}
