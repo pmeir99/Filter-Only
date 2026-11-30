@@ -37,6 +37,16 @@ if protection_report.is_file():
                          ('ordinaryOn', 'Ordinary inputs · on'), ('ordinaryOff', 'Ordinary inputs · off')]:
         t = timing[field]
         lines.append(f"| {title} | {t['count']} | {t['medianMS']:.1f} ms | {t['p95MS']:.1f} ms |")
+precision_report = directory / 'classifier-precision.json'
+if precision_report.is_file():
+    precision = json.loads(precision_report.read_text())
+    lines += ['', 'The release build also timed 50 warm Core ML calls per precision on ten source images. These calls use pre-sized inputs in the Python Core ML harness. The native app timings above include its own preprocessing.',
+              '', '| Classifier precision | Median call | p95 | Maximum class-probability error against source |',
+              '| --- | ---: | ---: | ---: |']
+    for name in ['FP32', 'FP16']:
+        row = precision[name]
+        label = 'FP32 (shipped)' if name == 'FP32' else 'FP16 comparison'
+        lines.append(f"| {label} | {row['medianMS']:.1f} ms | {row['p95MS']:.1f} ms | {100 * row['maxProbabilityError']:.3f} percentage points |")
 video_report = directory / 'video-benchmark.json'
 if video_report.is_file():
     video = json.loads(video_report.read_text())

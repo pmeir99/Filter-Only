@@ -3,31 +3,49 @@ import json
 from pathlib import Path
 import sys
 import subprocess
+import time
 
 import coremltools as ct
 import numpy as np
 import imageio_ffmpeg
 from PIL import Image, ImageOps
 
-model = ct.models.MLModel(sys.argv[1])
-# The CPU reference runs the same exported graph in full precision; only the accelerated
-# half-precision graph is bundled. Test graph correctness separately from rounding.
-reference = ct.models.MLModel(sys.argv[3], compute_units=ct.ComputeUnit.CPU_ONLY)
-errors = []
+# Benchmark both candidates on the same decoded pixels and compute units. Only
+# the FP32 graph is shipped. Its output must track the original TFLite scores.
+models = {"FP32": ct.models.MLModel(sys.argv[1]), "FP16": ct.models.MLModel(sys.argv[3])}
+cases = []
 for case in json.loads(Path("Tests/adult-reference.json").read_text()):
     with Image.open(Path(sys.argv[2]) / case["photo"]) as source:
         image = ImageOps.exif_transpose(source).convert("RGB").resize((224, 224), Image.Resampling.BILINEAR)
-    actual = np.asarray(model.predict({"image": image})["probabilities"]).reshape(5)
-    expected = np.asarray(case["probabilities"])
-    full = np.asarray(reference.predict({"image": image})["probabilities"]).reshape(5)
-    np.testing.assert_allclose(full, expected, atol=0.004, rtol=0, err_msg=case["photo"] + " FP32 conversion")
-    difference = np.abs(actual - full)
-    errors.extend(difference)
-    score = lambda values: float(values[[1, 3, 4]].sum())
-    assert np.argmax(full) == np.argmax(actual) and (score(full) >= 0.5) == (score(actual) >= 0.5), case["photo"]
-    np.testing.assert_allclose(actual, full, atol=0.02, rtol=0, err_msg=case["photo"] + " FP16 execution")
-    print(case["photo"], "max FP16 probability error", round(float(difference.max()), 5))
-assert np.mean(errors) < 0.004, ("mean FP16 probability error", np.mean(errors))
+    cases.append((case["photo"], image, np.asarray(case["probabilities"])))
+
+measurements = {name: {"time": [], "errors": []} for name in models}
+for run in range(6):
+    for name in (list(models) if run % 2 == 0 else reversed(models)):
+        for photo, image, expected in cases:
+            started = time.perf_counter_ns()
+            output = models[name].predict({"image": image})
+            elapsed = (time.perf_counter_ns() - started) / 1_000_000
+            if run:
+                measurements[name]["time"].append(elapsed)
+            else:
+                actual = np.asarray(output["probabilities"]).reshape(5)
+                measurements[name]["errors"].extend(np.abs(actual - expected))
+                if name == "FP32":
+                    np.testing.assert_allclose(actual, expected, atol=0.004, rtol=0, err_msg=photo + " FP32 conversion")
+                    assert np.argmax(actual) == np.argmax(expected), photo
+                    assert (actual[[1, 3, 4]].sum() >= 0.5) == (expected[[1, 3, 4]].sum() >= 0.5), photo
+
+report = {}
+for name, values in measurements.items():
+    report[name] = {"calls": len(values["time"]), "medianMS": float(np.median(values["time"])),
+                    "p95MS": float(np.percentile(values["time"], 95, method="inverted_cdf")),
+                    "maxProbabilityError": float(np.max(values["errors"])),
+                    "meanProbabilityError": float(np.mean(values["errors"]))}
+    print(name, report[name])
+destination = Path(sys.argv[4])
+destination.parent.mkdir(parents=True, exist_ok=True)
+destination.write_text(json.dumps(report, indent=2) + "\n")
 
 # Encode real cuts for the packaged app's decoder, classifier and movie-export check.
 fixtures = Path(sys.argv[2])

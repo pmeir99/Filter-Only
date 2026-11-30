@@ -26,8 +26,8 @@ python3 Tools/convert_skin.py "$cache/selfie.tflite" "$stage/SelfieSkin.mlpackag
 python3 Tests/check_skin.py "$stage/SelfieSkin.mlpackage" "$cache"
 xcrun coremlcompiler compile "$stage/SelfieSkin.mlpackage" "$resources"
 python3 Tools/convert_adult.py "$cache/adult-mobilenet.zip" "$stage/AdultContent.mlpackage"
-python3 Tools/convert_adult.py "$cache/adult-mobilenet.zip" "$stage/AdultReference.mlpackage" --reference
-python3 Tests/check_adult.py "$stage/AdultContent.mlpackage" "$cache" "$stage/AdultReference.mlpackage"
+python3 Tools/convert_adult.py "$cache/adult-mobilenet.zip" "$stage/AdultHalf.mlpackage" --half
+python3 Tests/check_adult.py "$stage/AdultContent.mlpackage" "$cache" "$stage/AdultHalf.mlpackage" dist/diagnostics/classifier-precision.json
 xcrun coremlcompiler compile "$stage/AdultContent.mlpackage" "$resources"
 python3 Tools/samples.py "$cache" "$resources/Samples"
 for helper in resvg gh; do
