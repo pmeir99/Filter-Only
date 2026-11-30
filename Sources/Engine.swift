@@ -88,33 +88,12 @@ final class Job {
         var reason = "", painted: CIImage?, state = "Failed"
         do {
             try ScanTimings.recording(trace) {
-                var mattes = [SelectedMatte](), faces = [CGRect](), reasons = [String]()
-                if settings.target != .skin {
-                    trace.next("person detection")
-                    switch settings.profile {
-                    case .reference:
-                        if let found = try recognize(thumbnail, longestEdge: Int(max(size.width,size.height)), settings: settings.environment, trace: trace) {
-                            mattes += found.mattes; faces += found.faces
-                        }
-                        reasons.append(trace.recognition ?? "Proxy reference completed.")
-                    case .vision, .fast, .detail:
-                        let person = settings.profile == .vision ? try fastVision(thumbnail, trace: trace)
-                            : try yolo(thumbnail, profile: settings.profile, policy: policy, trace: trace)
-                        if let person { mattes.append(person) }
-                        reasons.append("\(person?.regions.count ?? 0) person regions from \(settings.profile.rawValue)")
-                    }
-                }
-                if settings.target != .people {
-                    trace.next("exposed skin detection")
-                    let found = try skin(thumbnail, policy: policy, trace: trace)
-                    if let found { mattes.append(found) }
-                    reasons.append("\(found?.regions.count ?? 0) skin regions (seed \(policy.skinSeed), edge \(policy.skinEdge), minimum \(policy.minimumSkinPixels) px)")
-                }
-                reason = reasons.joined(separator: " · ")
-                if !mattes.isEmpty || !faces.isEmpty {
+                let (people, explanation) = try detectFrame(thumbnail,size:size,settings:settings,policy:policy,trace:trace)
+                reason = explanation
+                if let people {
                     trace.next("full-resolution decode")
                     let original = try fullImage()
-                    painted = try compose(original, people: ConfirmedPeople(mattes: mattes, faces: faces),
+                    painted = try compose(original, people: people,
                                           opaqueJPEG: false, settings: settings.environment, trace: trace)
                 }
                 state = painted == nil ? "Clear" : "Masked"

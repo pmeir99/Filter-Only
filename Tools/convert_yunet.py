@@ -1,4 +1,4 @@
-"""Rebuild models/YuNet.mlmodel from OpenCV Zoo's March 2023 YuNet ONNX.
+"""Rebuild YuNet.mlmodel from OpenCV Zoo's March 2023 YuNet ONNX.
 
 Use coremltools 8.3.0 and onnx 1.17.0. The convolution weights are copied
 without retraining or quantization. Export CHW heads before the ONNX layout
