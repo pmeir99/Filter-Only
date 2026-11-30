@@ -82,5 +82,13 @@
   "qa-foot.jpg": [
     "https://upload.wikimedia.org/wikipedia/commons/5/56/Foot_on_white_background.jpg",
     "75a0db72c1b1397dab799e4770a257bc88c39f7959f2e35f613c89605ea00421"
+  ],
+  "qa-standing.jpg": [
+    "https://upload.wikimedia.org/wikipedia/commons/a/a7/Marconi%2C_Gaudenzio_%281841-1885%29_-_n._0048_-_Uomo_nudo_in_piedi_su_sfondo_scontornato.jpg",
+    "ab33b3c843627de41051701933c2ba78cc179df2ddcce3c40d750ebbe3cbd1e6"
+  ],
+  "qa-seated.jpg": [
+    "https://upload.wikimedia.org/wikipedia/commons/9/9e/Marconi%2C_Gaudenzio_%281841-1885%29_-_n._0354_-_Studie_van_een_mannelijk_naaktmodel%2C_zittend_met_het_hoofd_in_de_knie%C3%ABn%2C_van_opzij_gezien%2C_RP-F-2001-4-39.jpg",
+    "012cc55ad1d6e6cdb1cf0bcba20ba7a273308324be59a0559632d97415bd6b9a"
   ]
 }

@@ -30,7 +30,7 @@ protection_report = directory / 'protection-benchmark.json'
 if protection_report.is_file():
     timing = json.loads(protection_report.read_text())
     lines += ['', '## Adult-content screening', '',
-              'Five warm passes on two fine-art nudity controls and three ordinary controls. End-to-end times include import, the selected Nano person filter where applicable, previews and output. The adult check includes input preparation. Nano inference is the model call alone.',
+              'Five warm passes on four fine-art nudity controls (two photographs and two paintings) and three ordinary controls. End-to-end times include import, the selected Nano person filter where applicable, previews and output. The adult check includes input preparation. Nano inference is the model call alone.',
               '', '| Measurement | Observations | Median | p95 |', '| --- | ---: | ---: | ---: |']
     for field, title in [('adultCheck', 'Adult check'), ('nanoInference', 'Nano inference'),
                          ('adultOn', 'Adult inputs · on'), ('adultOff', 'Adult inputs · off'),

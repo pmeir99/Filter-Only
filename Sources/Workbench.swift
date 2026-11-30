@@ -357,8 +357,14 @@ struct Preferences: View {
                             get: { model.settings.includeIsolatedSkin },
                             set: { model.settings.target = $0 ? .both : .people }))
                         Picker("People model",selection:$model.settings.profile) {
-                            ForEach(Profile.allCases,id:\.self) { Text($0.rawValue) }
-                        }.help("Medium, Large and Extra Large use progressively larger YOLO26 segmentation models.")
+                            ForEach([Profile.fast, .detail], id: \.self) { Text($0.rawValue).tag($0) }
+                            Section("Higher quality") {
+                                ForEach([Profile.medium, .large, .extraLarge], id: \.self) { Text($0.rawValue).tag($0) }
+                            }
+                            Section("Other people detectors") {
+                                ForEach([Profile.vision, .reference], id: \.self) { Text($0.rawValue).tag($0) }
+                            }
+                        }.pickerStyle(.menu).help("Larger YOLO26 models use more memory and processing time.")
                     }
                 }
                 Section("Mask") {

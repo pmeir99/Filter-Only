@@ -62,8 +62,10 @@ private final class ModelStore {
     }
 }
 
+private enum InputOrientation { case upright, mirrored, upsideDown }
+
 /// The drawing rectangle and inverse mapping share the exact same rounded padding.
-private func modelInput(_ image: CGImage, edge: Int, letterbox: Bool, rotated: Bool) throws -> (CVPixelBuffer, CGRect) {
+private func modelInput(_ image: CGImage, edge: Int, letterbox: Bool, orientation: InputOrientation) throws -> (CVPixelBuffer, CGRect) {
     let buffer = try ModelStore.shared.inputBuffer(edge: edge)
     guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { throw ScanFailure.unsupported }
     defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
@@ -75,7 +77,12 @@ private func modelInput(_ image: CGImage, edge: Int, letterbox: Bool, rotated: B
             bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: rgb,
             bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue) else { throw ScanFailure.unsupported }
     canvas.setFillColor(gray: 114.0 / 255.0, alpha: 1); canvas.fill(CGRect(x: 0, y: 0, width: edge, height: edge))
-    if rotated {
+    switch orientation {
+    case .upright: break
+    case .mirrored:
+        canvas.translateBy(x: CGFloat(edge), y: 0)
+        canvas.scaleBy(x: -1, y: 1)
+    case .upsideDown:
         canvas.translateBy(x: CGFloat(edge), y: CGFloat(edge))
         canvas.scaleBy(x: -1, y: -1)
     }
@@ -84,10 +91,10 @@ private func modelInput(_ image: CGImage, edge: Int, letterbox: Bool, rotated: B
     return (buffer, CGRect(x: left, y: top, width: w, height: h))
 }
 
-private func predict(_ image: CGImage, name: String, edge: Int, letterbox: Bool, rotated: Bool = false) throws -> (MLFeatureProvider, CGRect) {
+private func predict(_ image: CGImage, name: String, edge: Int, letterbox: Bool, orientation: InputOrientation = .upright) throws -> (MLFeatureProvider, CGRect) {
     let model = try ModelStore.shared.get(name)
     let (buffer, rect) = try ScanTimings.measure(name + " input") {
-        try modelInput(image, edge: edge, letterbox: letterbox, rotated: rotated)
+        try modelInput(image, edge: edge, letterbox: letterbox, orientation: orientation)
     }
     let input = try MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: buffer)])
     let output = try model.use { instance in
@@ -96,9 +103,13 @@ private func predict(_ image: CGImage, name: String, edge: Int, letterbox: Bool,
     return (output, rect)
 }
 
-func screenAdultContent(_ image: CGImage, policy: Policy) throws -> AdultScreening {
-    let started = clockMS()
-    let (output, _) = try predict(image, name: "AdultContent", edge: 224, letterbox: false)
+private struct AdultScores {
+    let illustrated, explicit, suggestive: Double
+    var total: Double { min(1, illustrated + explicit + suggestive) }
+}
+
+private func adultScores(_ image: CGImage, orientation: InputOrientation) throws -> AdultScores {
+    let (output, _) = try predict(image, name: "AdultContent", edge: 224, letterbox: false, orientation: orientation)
     guard let raw = output.featureValue(for: "probabilities")?.multiArrayValue,
           raw.shape.map(\.intValue) == [1, 5] else {
         throw FilterError.message("Unexpected adult classifier output.")
@@ -108,9 +119,22 @@ func screenAdultContent(_ image: CGImage, policy: Policy) throws -> AdultScreeni
           abs(values.reduce(0, +) - 1) < 0.01 else {
         throw FilterError.message("Invalid adult classifier probabilities.")
     }
-    return AdultScreening(illustrated: values[1], explicit: values[3], suggestive: values[4],
-                          score: min(1, values[1] + values[3] + values[4]),
-                          threshold: policy.adultCutoff, ms: clockMS() - started)
+    return AdultScores(illustrated: values[1], explicit: values[3], suggestive: values[4])
+}
+
+func screenAdultContent(_ image: CGImage, policy: Policy) throws -> AdultScreening {
+    let started = clockMS()
+    let primary = try adultScores(image, orientation: .upright)
+    let cutoff = policy.adultCutoff
+    let review = primary.total < cutoff && primary.total >= cutoff * policy.reviewFraction
+    var strongest = primary
+    if review {
+        let mirrored = try adultScores(image, orientation: .mirrored)
+        if mirrored.total > primary.total { strongest = mirrored }
+    }
+    return AdultScreening(illustrated: strongest.illustrated, explicit: strongest.explicit,
+                          suggestive: strongest.suggestive, score: strongest.total, threshold: cutoff,
+                          ms: clockMS() - started, primaryScore: primary.total, views: review ? 2 : 1)
 }
 
 /// Core ML outputs may be strided or half precision. Convert the prototype bank
@@ -260,7 +284,7 @@ struct SkinComponents {
 }
 
 private func skinProbabilities(_ image: CGImage, rotated: Bool) throws -> [Float] {
-    let (output, _) = try predict(image, name: "SelfieSkin", edge: 256, letterbox: false, rotated: rotated)
+    let (output, _) = try predict(image, name: "SelfieSkin", edge: 256, letterbox: false, orientation: rotated ? .upsideDown : .upright)
     guard let raw = output.featureValue(for: "skin")?.multiArrayValue, raw.shape.map(\.intValue) == [1,1,256,256] else {
         throw FilterError.message("Unexpected skin probability map.")
     }

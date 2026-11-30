@@ -26,7 +26,8 @@ struct FrameRecord: Codable {
 }
 
 struct AdultScreening: Codable {
-    let illustrated, explicit, suggestive, score, threshold, ms: Double
+    let illustrated, explicit, suggestive, score, threshold, ms, primaryScore: Double
+    let views: Int
     var blocksFrame: Bool { score >= threshold }
 }
 

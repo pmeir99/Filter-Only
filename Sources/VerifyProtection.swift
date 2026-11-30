@@ -76,16 +76,17 @@ func verifyProtection(_ samples: [Sample], policy: Policy, fixtures: URL, report
         try context.writePNGRepresentation(of: CIImage(cgImage: thumb), to: url, format: .RGBA8, colorSpace: rgb)
         return url
     }
-    let positive = try ["qa-maja.jpg","qa-odalisque.jpg"].map(fixture)
+    let positive = try ["qa-maja.jpg", "qa-odalisque.jpg", "qa-standing.jpg", "qa-seated.jpg"].map(fixture)
     let foot = try fixture("qa-foot.jpg")
     try await verifyCoverage(samples, foot: foot, policy: policy)
     guard let clear = samples.first(where: { $0.file == "coffee.tiff" }),
           let portrait = samples.first(where: { $0.file == "portrait.jpg" }) else { throw ScanFailure.unsupported }
-    let inputs = [clear.url, positive[0], portrait.url, positive[1], foot]
+    let inputs = [clear.url, positive[0], portrait.url, positive[1], foot, positive[2], positive[3]]
     var measurements = [String: [Double]]()
     var settings = Settings()
     settings.target = .people
     settings.style = .blur
+    var checksPerCount = [Int: Int]()
     // Alternate order to reduce cache bias. Pass zero warms both paths and verifies all pixels.
     for pass in 0...5 {
         for url in inputs {
@@ -102,6 +103,12 @@ func verifyProtection(_ samples: [Sample], policy: Policy, fixtures: URL, report
                                       (r.summary.models["AdultContent inference"] != nil) == enabled &&
                                       (r.summary.models["yolo26n-seg inference"] != nil) == !shouldBlock,
                                       "Incorrect classifier or person routing for " + url.lastPathComponent)
+                if let a = frame.adult {
+                    let borderline = a.primaryScore < a.threshold && a.primaryScore >= a.threshold * policy.reviewFraction
+                    try requireProtection(a.views == (borderline ? 2 : 1) && a.score >= a.primaryScore,
+                                          "Incorrect adult review routing for " + url.lastPathComponent)
+                    checksPerCount[a.views, default: 0] += 1
+                }
                 if pass == 0 {
                     guard let resultImage = CIImage(contentsOf: output), let previewImage = CIImage(contentsOf: preview) else { throw ScanFailure.unsupported }
                     try requireProtection(opaqueBlack(resultImage) == shouldBlock && opaqueBlack(previewImage) == shouldBlock &&
@@ -117,6 +124,30 @@ func verifyProtection(_ samples: [Sample], policy: Policy, fixtures: URL, report
             }
         }
     }
+    try requireProtection((checksPerCount[1] ?? 0) > 0, "The fast single-view path did not run.")
+    // Force the two-view path at the primary score measured through this platform's decoder.
+    // Core Graphics and Pillow can resample the same high-resolution photograph differently.
+    guard let standing = CGImageSourceCreateWithURL(positive[2] as CFURL, nil),
+          let cg = CGImageSourceCreateImageAtIndex(standing, 0, nil) else { throw ScanFailure.unsupported }
+    let probe = try screenAdultContent(cg, policy: policy)
+    var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(policy)) as! [String: Any]
+    fields["adultThreshold"] = min(0.99, probe.primaryScore + 0.01)
+    fields["adultReviewFraction"] = 0.05
+    let reviewPolicy = try Policy.parse(JSONSerialization.data(withJSONObject: fields))
+    let second = try screenAdultContent(cg, policy: reviewPolicy)
+    try requireProtection(second.views == 2 && second.score >= second.primaryScore, "Missing borderline full-frame review.")
+
+    guard let art = CIImage(contentsOf: positive[0]) else { throw ScanFailure.unsupported }
+    let alphaInput = scratch.appendingPathComponent("alpha.png")
+    let canvas = CIImage(color: .clear).cropped(to: art.extent)
+    let withAlpha = art.cropped(to: art.extent.insetBy(dx: 2, dy: 2)).composited(over: canvas)
+    try context.writePNGRepresentation(of: withAlpha, to: alphaInput, format: .RGBA8, colorSpace: rgb)
+    settings.nsfwBlock = true
+    settings.style = .pixelate
+    let alpha = try await pipeline(alphaInput, settings: settings, policy: policy)
+    guard let alphaOutput = alpha.output, let painted = CIImage(contentsOf: alphaOutput) else { throw ScanFailure.unsupported }
+    try requireProtection(alpha.summary.fullyBlockedFrames == 1 && alpha.originalPreview == nil && opaqueBlack(painted),
+                          "Pixelation or transparent input allowed an unblocked pixel.")
     let tiff = scratch.appendingPathComponent("mixed.tiff")
     guard let writer = CGImageDestinationCreateWithURL(tiff as CFURL, UTType.tiff.identifier as CFString, 3, nil) else { throw ScanFailure.unsupported }
     for url in [clear.url, positive[0], portrait.url] {

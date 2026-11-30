@@ -21,13 +21,14 @@ This reference is generated from the build and configuration files.
 | Setting | Shipped value |
 | --- | ---: |
 | `schema` | 1 |
-| `revision` | 3 |
+| `revision` | 4 |
 | `personConfidence` | 0.25 |
 | `skinSeed` | 0.9 |
 | `skinEdge` | 0.55 |
 | `minimumSkinPixels` | 16 |
 | `unanchoredSkinSeed` | 0.95 |
 | `adultThreshold` | 0.5 |
+| `adultReviewFraction` | 0.5 |
 
 ## Packaged recognition assets
 

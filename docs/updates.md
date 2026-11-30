@@ -2,7 +2,7 @@
 
 | Change | What the installed app downloads | When the change applies |
 | --- | --- | --- |
-| Adult-content score, person confidence, skin thresholds or minimum skin-region area | The configuration JSON from this repository's main branch. | The next scan after a successful refresh. Optional checking at launch uses the same path. |
+| Adult-content threshold and borderline review fraction, person confidence, skin thresholds or minimum skin-region area | The configuration JSON from this repository's main branch. | The next scan after a successful refresh. Optional checking at launch uses the same path. |
 | A new filter, a Swift bug fix, weights or a codec change | The release ZIP and its GitHub Actions provenance. | The installed copy verifies and stages the new bundle, then restarts. |
 | NSFW Block, skin or person coverage, model size and regional treatment chosen in the app | Local preferences. | The next scan, including **Run again with current settings**. |
 

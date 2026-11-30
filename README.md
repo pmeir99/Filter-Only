@@ -13,7 +13,7 @@ Filter Only is a native macOS workbench for filtering photos, animations, docume
 
 ## Frame and person protection
 
-- **NSFW Block** defaults to on. A bundled five-class MobileNetV2 checks the whole frame at 224 × 224. If its combined explicit, illustrated-adult and suggestive score reaches the configured threshold, every pixel becomes opaque black. This also covers transparent pixels, suppresses the original comparison for that preview and skips person and skin inference. Turning the toggle off skips the adult model. The inspector reports the score, time and count of fully covered frames.
+- **NSFW Block** defaults to on. A bundled five-class MobileNetV2 checks the whole frame at 224 × 224. A borderline first score gets a second full-frame check in a mirrored orientation. If its combined explicit, illustrated-adult and suggestive score reaches the configured threshold, every pixel becomes opaque black. This also covers transparent pixels, suppresses the original comparison for that preview and skips person and skin inference. Turning the toggle off skips the adult model. The inspector reports the score, time and count of fully covered frames.
 - **Skin only** masks detected face and body skin, including visible hands, feet and neck. It follows the skin contour and keeps holes between fingers. **Entire person** masks the detected person including clothing. **Also mask isolated skin** catches exposed skin outside a detected person. Blur, pixelation and solid paint apply to regional masks. Rectangle and extra margin are available for entire-person coverage.
 - **People model** offers YOLO26 Nano, Small, Medium, Large and Extra Large, plus the existing Vision and proxy reference profiles. Nano is the default. Select a larger model for more detailed segmentation. Only the selected YOLO runs. Closing settings starts warming the selection, and previous YOLO weights are released when switching sizes. The skin-only path uses its own segmentation model.
 
@@ -23,7 +23,7 @@ Each retained video frame, animation frame and PDF page uses the same rules. Cla
 
 Open **Filter settings → Video Filters (Beta)** and turn on **Fast video filtration**. A 60 fps movie becomes 30 fps and a 120 fps movie becomes 30 fps. Lower-rate movies keep their timing. Slow sections in variable-rate footage keep their natural holds. Fast mode is off by default and applies to the next scan.
 
-Every frame in the filtered copy goes through the selected people and skin detectors. A brief appearance between output ticks disappears from the exported movie. Even a completely clear high-rate result exports the converted MOV. The original file remains available for a full-rate pass.
+Every frame in the filtered copy passes the enabled adult check and, when it clears that check, the selected regional detectors. A brief appearance between output ticks disappears from the exported movie. Even a completely clear high-rate result exports the converted MOV. The original file remains available for a full-rate pass.
 
 During a movie scan the progress bar shows the current stage, percentage of the visual timeline processed, processed and total video time, and inspected and dropped frames. Longer scans also show an estimated time remaining for filtering. Decoding, replaying an already-clear prefix, finalizing the encoder and saving audio have their own progress states. Single movies show progress at the bottom of the window. Batch movies show it on their gallery cards.
 

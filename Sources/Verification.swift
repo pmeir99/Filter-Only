@@ -52,8 +52,13 @@ func verifyTreatments(_ samples: [Sample], policy: Policy) async throws {
     guard (try? Policy.parse(invalid)) == nil else { throw FilterError.message("Invalid tuning accepted.") }
     var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(policy)) as! [String: Any]
     fields.removeValue(forKey: "adultThreshold")
+    fields.removeValue(forKey: "adultReviewFraction")
     let old = try Policy.parse(JSONSerialization.data(withJSONObject: fields))
-    guard old.adultCutoff == 0.5 else { throw FilterError.message("Older configurations lost the default adult threshold.") }
+    guard old.adultCutoff == 0.5, old.reviewFraction == 0.5 else { throw FilterError.message("Older configurations lost the default adult threshold.") }
+    fields["adultReviewFraction"] = 1.1
+    let invalidReview = try JSONSerialization.data(withJSONObject: fields)
+    guard (try? Policy.parse(invalidReview)) == nil else { throw FilterError.message("Invalid borderline review setting accepted.") }
+    fields.removeValue(forKey: "adultReviewFraction")
     fields["adultThreshold"] = 1.1
     let unsafe = try JSONSerialization.data(withJSONObject: fields)
     guard (try? Policy.parse(unsafe)) == nil else { throw FilterError.message("Invalid adult threshold accepted.") }

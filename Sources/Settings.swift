@@ -39,9 +39,10 @@ struct Policy: Codable, Equatable {
     let personConfidence, skinSeed, skinEdge: Double
     let minimumSkinPixels: Int
     let unanchoredSkinSeed: Double?
-    let adultThreshold: Double?
+    let adultThreshold, adultReviewFraction: Double?
     var standaloneSeed: Double { max(skinSeed,unanchoredSkinSeed ?? 0.95) }
     var adultCutoff: Double { adultThreshold ?? 0.5 }
+    var reviewFraction: Double { adultReviewFraction ?? 0.5 }
 
     static func parse(_ data: Data) throws -> Policy {
         guard data.count <= 8192 else { throw FilterError.message("The filter configuration is too large.") }
@@ -49,7 +50,7 @@ struct Policy: Codable, Equatable {
         guard p.schema == 1, p.revision > 0, (0.05...0.95).contains(p.personConfidence),
               (0.5...0.99).contains(p.skinSeed), (0.2...p.skinSeed).contains(p.skinEdge),
               (1...1024).contains(p.minimumSkinPixels), (0.5...0.999).contains(p.unanchoredSkinSeed ?? 0.95),
-              (0.01...0.99).contains(p.adultCutoff) else {
+              (0.01...0.99).contains(p.adultCutoff), (0.05...1).contains(p.reviewFraction) else {
             throw FilterError.message("This configuration has unsupported values or requires a newer app.")
         }
         return p
