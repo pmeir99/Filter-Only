@@ -108,6 +108,14 @@ func objectPeople(_ image: CGImage) throws -> [PersonAnchor] {
     }
 }
 
+func nativeFaces(_ image: CGImage) throws -> [PersonAnchor] {
+    let faces = VNDetectFaceRectanglesRequest()
+    try ScanTimings.measure("Vision face r\(faces.revision)") {
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([faces])
+    }
+    return (faces.results ?? []).filter { $0.confidence >= 0.72 }.map { PersonAnchor(box: $0.boundingBox, isFace: true) }
+}
+
 func nativePeople(_ opaque: CGImage, paddedRetry: Bool) throws -> [PersonAnchor] {
     let width = opaque.width, height = opaque.height
     let extent = CGRect(x:0,y:0,width:width,height:height)

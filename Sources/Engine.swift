@@ -6,7 +6,7 @@ import Foundation
 struct ResultFile: Identifiable {
     let id = UUID()
     let summary: Summary
-    let output, preview: URL?
+    let output, preview, originalPreview: URL?
     let log: URL
     let firstFrame: FrameRecord?
     var input: URL { log.deletingLastPathComponent().appendingPathComponent("original").appendingPathComponent(summary.file) }
@@ -60,7 +60,7 @@ final class Job {
     var summary: Summary
     var firstFrame: FrameRecord?
     var preview: URL?
-    var previewIsMasked = false
+    var originalPreview: URL?
     private var expectedMaskOnOutput = false
     init(file: URL, settings: Settings, policy: Policy, expected: String?, movieProgress: MovieProgress?,
          overlapDetectors: Bool) throws {
@@ -71,6 +71,7 @@ final class Job {
         let log = folder.appendingPathComponent("frames.jsonl")
         try Data().write(to: log); records = try FileHandle(forWritingTo: log)
         summary = Summary(file: file.lastPathComponent, settings: settings, policy: policy, expected: expected)
+        if settings.nsfwBlock { summary.fullyBlockedFrames = 0 }
         if expected != nil, let labels = (try? Sample.all())?.first(where:{ $0.file == file.lastPathComponent })?.expectedFrames {
             summary.expectedFrames = labels; summary.mismatchedFrames = []
         }
@@ -116,7 +117,10 @@ final class Job {
         var data = try JSONEncoder().encode(f); data.append(10); try records.write(contentsOf: data)
         summary.frames += 1
         if f.decision == "Masked" { summary.maskedFrames += 1 }
-        if firstFrame == nil || (f.decision == "Masked" && firstFrame?.decision != "Masked") { firstFrame = f }
+        let blocked = f.adult?.blocksFrame == true && f.decision == "Masked"
+        if blocked { summary.fullyBlockedFrames = (summary.fullyBlockedFrames ?? 0) + 1 }
+        if firstFrame == nil || (blocked && firstFrame?.adult?.blocksFrame != true)
+            || (f.decision == "Masked" && firstFrame?.decision != "Masked") { firstFrame = f }
         for m in f.models { summary.models[m.stage, default: 0] += m.ms }
     }
     /// Returns nil only after every selected detector ran successfully and cleared this frame.
@@ -125,15 +129,30 @@ final class Job {
                fullImage: () throws -> CIImage) throws -> CIImage? {
         let trace = ScanTimings(), started = clockMS(), index = summary.frames + 1
         let settings = summary.settings, policy = summary.policy
+        var unpainted: CIImage?
+        var adult: AdultScreening?
         var reason = "", painted: CIImage?, state = "Failed"
         do {
             try ScanTimings.recording(trace) {
+                if settings.nsfwBlock {
+                    trace.next("NSFW Block")
+                    let assessment = try screenAdultContent(thumbnail, policy: policy)
+                    adult = assessment
+                    if assessment.blocksFrame {
+                        trace.next("Opaque frame")
+                        painted = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size))
+                        state = "Masked"
+                        reason = "NSFW Block covered the entire frame (score \(String(format: "%.3f", assessment.score)), threshold \(assessment.threshold))."
+                        return
+                    }
+                }
                 let (people, explanation) = try detectFrame(thumbnail, size: size, settings: settings, policy: policy,
                                                             trace: trace, overlapDetectors: overlapDetectors)
                 reason = explanation
                 if let people {
                     trace.next("full-resolution decode")
                     let original = try fullImage()
+                    unpainted = original
                     painted = try compose(original, people: people,
                                           opaqueJPEG: false, settings: settings.environment, trace: trace)
                 }
@@ -144,20 +163,31 @@ final class Job {
             trace.next("failed")
             try record(FrameRecord(index: index, width: Int(size.width), height: Int(size.height), timestampSeconds: time,
                                    decision: state, reason: reason, ms: clockMS()-started, stages: trace.stages, models: trace.models, findings: trace.findings,
-                                   sourceFrame: sourceFrame, outputTimestampSeconds: outputTime))
+                                   sourceFrame: sourceFrame, outputTimestampSeconds: outputTime, adult: adult))
             throw FilterError.message(reason)
         }
         trace.next("complete")
         try record(FrameRecord(index: index, width: Int(size.width), height: Int(size.height), timestampSeconds: time,
                                decision: state, reason: reason, ms: clockMS()-started, stages: trace.stages, models: trace.models, findings: trace.findings,
-                               sourceFrame: sourceFrame, outputTimestampSeconds: outputTime))
-        if preview == nil || painted != nil && !previewIsMasked {
+                               sourceFrame: sourceFrame, outputTimestampSeconds: outputTime, adult: adult))
+        if firstFrame?.index == index {
             let source = painted ?? CIImage(cgImage: thumbnail)
             let scale = min(1.0, 820 / max(source.extent.width,source.extent.height))
             let image = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-            if let png = context.pngRepresentation(of: image, format: .RGBA8, colorSpace: rgb) {
-                let url = folder.appendingPathComponent("preview.png"); try png.write(to: url); preview = url
-                previewIsMasked = painted != nil
+            guard let png = context.pngRepresentation(of: image, format: .RGBA8, colorSpace: rgb) else {
+                throw FilterError.message("Could not render the filtered preview.")
+            }
+            let url = folder.appendingPathComponent("preview.png")
+            try png.write(to: url, options: .atomic)
+            preview = url
+            originalPreview = painted == nil ? url : nil
+            if let unpainted {
+                let before = unpainted.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+                let originalURL = folder.appendingPathComponent("original-preview.png")
+                if let bytes = context.pngRepresentation(of: before, format: .RGBA8, colorSpace: rgb) {
+                    try bytes.write(to: originalURL, options: .atomic)
+                    originalPreview = originalURL
+                }
             }
         }
         return painted
@@ -175,9 +205,13 @@ final class Job {
                     summary.expected = expectedMaskOnOutput ? "Masked" : "Clear"
                 }
             }
+            if summary.frames > 1, let blocked = summary.fullyBlockedFrames, blocked > 0 {
+                summary.reason += " NSFW Block fully covered \(blocked)."
+            }
         }
         summary.totalMS = clockMS()-start
         return ResultFile(summary: summary, output: error == nil ? output : nil, preview: error == nil ? preview : nil,
+                          originalPreview: error == nil ? originalPreview : nil,
                           log: folder.appendingPathComponent("frames.jsonl"), firstFrame: firstFrame)
     }
 }

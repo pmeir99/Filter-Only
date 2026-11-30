@@ -54,5 +54,41 @@
   "ffmpeg-9.1.tar.xz": [
     "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
     "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
+  ],
+  "yolo26m-seg.zip": [
+    "https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26m-seg.mlpackage.zip",
+    "3ff04b5de93d67f58cfc45897355ed1d8e327921da0f1d8247db5943d2548ea1"
+  ],
+  "yolo26l-seg.zip": [
+    "https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26l-seg.mlpackage.zip",
+    "0bbd8fa0586eee0d63a62d96dddb62720c60dfaf4b1018e6be983ab13b419071"
+  ],
+  "yolo26x-seg.zip": [
+    "https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26x-seg.mlpackage.zip",
+    "abaa7a2fe6042879c6adcad0bf1483bcdbba24e477f0d7a4d99557b2aa7d78c0"
+  ],
+  "adult-mobilenet.zip": [
+    "https://github.com/GantMan/nsfw_model/releases/download/1.2.0/mobilenet_v2_140_224.1.zip",
+    "22c0892695929639c16ea302996b8f64df9c52e7a6c1d874c1de1047bfe109f7"
+  ],
+  "qa-maja.jpg": [
+    "https://upload.wikimedia.org/wikipedia/commons/a/a0/Francisco_de_Goya_y_Lucientes_-_The_Nude_Maja_%28La_Maja_Desnuda%29_-_WGA10044.jpg",
+    "5ecc749b11960ba76600fbd2da29ab22f05767ffa8dff11806efb3e8deeabdc6"
+  ],
+  "qa-odalisque.jpg": [
+    "https://upload.wikimedia.org/wikipedia/commons/8/8b/Grandeodalisque.jpg",
+    "de6ae48c63dd18913606196133e42ebfff8f4c615548a6848a94249c1cd99854"
+  ],
+  "qa-foot.jpg": [
+    "https://upload.wikimedia.org/wikipedia/commons/5/56/Foot_on_white_background.jpg",
+    "75a0db72c1b1397dab799e4770a257bc88c39f7959f2e35f613c89605ea00421"
+  ],
+  "qa-standing.jpg": [
+    "https://upload.wikimedia.org/wikipedia/commons/a/a7/Marconi%2C_Gaudenzio_%281841-1885%29_-_n._0048_-_Uomo_nudo_in_piedi_su_sfondo_scontornato.jpg",
+    "ab33b3c843627de41051701933c2ba78cc179df2ddcce3c40d750ebbe3cbd1e6"
+  ],
+  "qa-seated.jpg": [
+    "https://upload.wikimedia.org/wikipedia/commons/9/9e/Marconi%2C_Gaudenzio_%281841-1885%29_-_n._0354_-_Studie_van_een_mannelijk_naaktmodel%2C_zittend_met_het_hoofd_in_de_knie%C3%ABn%2C_van_opzij_gezien%2C_RP-F-2001-4-39.jpg",
+    "012cc55ad1d6e6cdb1cf0bcba20ba7a273308324be59a0559632d97415bd6b9a"
   ]
 }

@@ -48,8 +48,7 @@ func verifyBundle(_ output: URL) async throws {
             faults.append("Frame-level mismatch: " + s.file + " " + String(describing:r.summary.mismatchedFrames))
         }
         if r.summary.decision == "Failed" { faults.append(s.file + ": " + r.summary.reason) }
-        if ["portrait.jpg","palm.png","thumbnail.png","icon.ico","styled.svgz","alpha.png","rocket.bmp","embedded.svg","sequence.gif","sequence.apng","sequence.tiff","pages.pdf","with-audio.mp4","mixed.webm"].contains(s.file),
-           r.summary.expected != r.summary.decision { faults.append("Unexpected decision for " + s.file) }
+        if r.summary.expected != r.summary.decision { faults.append("Unexpected decision for " + s.file) }
         if r.summary.decision == "Clear", let dest = r.output,
            try Data(contentsOf:dest) != Data(contentsOf:s.url) { faults.append("Clear bytes changed: " + s.file) }
         if ["sequence.gif","sequence.apng","sequence.tiff","pages.pdf","with-audio.mp4","mixed.webm"].contains(s.file) {
@@ -85,10 +84,18 @@ func verifyBundle(_ output: URL) async throws {
     try pretty(reports).write(to:output.appendingPathComponent("samples.json"),atomically:true,encoding:.utf8)
     try pretty(comparisons).write(to:output.appendingPathComponent("benchmark.json"),atomically:true,encoding:.utf8)
     try FileManager.default.removeItem(at:invalid)
-    if !faults.isEmpty { throw FilterError.message(faults.joined(separator:"\n")) }
-    try await verifyTreatments(all,policy:policy)
-    try await verifyVideos(all, policy: policy, into: output)
+    do { try await verifyTreatments(all,policy:policy) }
+    catch { faults.append("Regional painting · " + error.localizedDescription) }
+    do { try await verifyVideos(all, policy: policy, into: output) }
+    catch { faults.append("Video · " + error.localizedDescription) }
     let environment = ProcessInfo.processInfo.environment
+    if let fixtures = environment["FILTER_TEST_FIXTURES"] {
+        do {
+            try await verifyProtection(all, policy: policy, fixtures: URL(fileURLWithPath: fixtures),
+                                       report: output.appendingPathComponent("protection-benchmark.json"))
+        } catch { faults.append("Frame protection · " + error.localizedDescription) }
+    }
+    if !faults.isEmpty { throw FilterError.message(faults.joined(separator:"\n")) }
     let metadata = environment["FILTER_TEST_RELEASE_METADATA"].map { URL(fileURLWithPath: $0) }
     if environment["FILTER_TEST_UPDATES"] == "1", let previous = try await Updates.latest(metadataOnRateLimit: metadata) {
         let stage = workRoot.appendingPathComponent("signed-release")

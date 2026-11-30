@@ -96,7 +96,9 @@ def convert(source, destination):
         return mb.reduce_sum(x=skin, axes=[1], keep_dims=True, name="skin")
 
     compiled = ct.convert(program, convert_to="mlprogram", minimum_deployment_target=ct.target.macOS14,
-                          inputs=[ct.ImageType(name="image", shape=(1, 3, 256, 256), scale=1 / 255.0)],
+                          # NormalizationOptions embedded in Google's TFLite file: mean=std=127.5.
+                          inputs=[ct.ImageType(name="image", shape=(1, 3, 256, 256),
+                                               scale=1 / 127.5, bias=[-1.0, -1.0, -1.0])],
                           outputs=[ct.TensorType(name="skin", dtype=np.float32)])
     compiled.author = "Google MediaPipe (original weights)"
     compiled.short_description = "Probability of exposed body or face skin from Selfie Multiclass v1"

@@ -6,9 +6,31 @@ enum FilterError: LocalizedError {
 }
 
 enum Profile: String, Codable, CaseIterable {
-    case fast = "YOLO26 Nano", detail = "YOLO26 Small", vision = "Vision Fast", reference = "Proxy reference"
+    case fast = "YOLO26 Nano", detail = "YOLO26 Small", medium = "YOLO26 Medium"
+    case large = "YOLO26 Large", extraLarge = "YOLO26 Extra Large"
+    case vision = "Vision Fast", reference = "Proxy reference"
+
+    var modelName: String? {
+        switch self {
+        case .fast: return "yolo26n-seg"
+        case .detail: return "yolo26s-seg"
+        case .medium: return "yolo26m-seg"
+        case .large: return "yolo26l-seg"
+        case .extraLarge: return "yolo26x-seg"
+        case .vision, .reference: return nil
+        }
+    }
 }
-enum Target: String, Codable, CaseIterable { case both = "People and skin", people = "People", skin = "Exposed skin" }
+enum Target: String, Codable, CaseIterable {
+    case both = "People and skin", people = "People", skin = "Exposed skin"
+    var label: String {
+        switch self {
+        case .both: return "Entire person and isolated skin"
+        case .people: return "Entire person"
+        case .skin: return "Skin only"
+        }
+    }
+}
 enum Style: String, Codable, CaseIterable { case solid = "Solid", blur = "Blur", pixelate = "Pixelate" }
 enum Shape: String, Codable, CaseIterable { case silhouette = "Silhouette", rectangle = "Rectangle" }
 
@@ -17,14 +39,18 @@ struct Policy: Codable, Equatable {
     let personConfidence, skinSeed, skinEdge: Double
     let minimumSkinPixels: Int
     let unanchoredSkinSeed: Double?
+    let adultThreshold, adultReviewFraction: Double?
     var standaloneSeed: Double { max(skinSeed,unanchoredSkinSeed ?? 0.95) }
+    var adultCutoff: Double { adultThreshold ?? 0.5 }
+    var reviewFraction: Double { adultReviewFraction ?? 0.5 }
 
     static func parse(_ data: Data) throws -> Policy {
         guard data.count <= 8192 else { throw FilterError.message("The filter configuration is too large.") }
         let p = try JSONDecoder().decode(Self.self, from: data)
         guard p.schema == 1, p.revision > 0, (0.05...0.95).contains(p.personConfidence),
               (0.5...0.99).contains(p.skinSeed), (0.2...p.skinSeed).contains(p.skinEdge),
-              (1...1024).contains(p.minimumSkinPixels), (0.5...0.999).contains(p.unanchoredSkinSeed ?? 0.95) else {
+              (1...1024).contains(p.minimumSkinPixels), (0.5...0.999).contains(p.unanchoredSkinSeed ?? 0.95),
+              (0.01...0.99).contains(p.adultCutoff), (0.05...1).contains(p.reviewFraction) else {
             throw FilterError.message("This configuration has unsupported values or requires a newer app.")
         }
         return p
@@ -67,7 +93,15 @@ private actor PolicyCache {
 
 struct Settings: Codable, Equatable {
     var profile = Profile.fast
-    var target = Target.both
+    var target = Target.both {
+        didSet { if target != .skin { includeIsolatedSkin = target == .both } }
+    }
+    private(set) var includeIsolatedSkin = true
+    var skinOnly: Bool {
+        get { target == .skin }
+        set { target = newValue ? .skin : (includeIsolatedSkin ? .both : .people) }
+    }
+    var nsfwBlock = true
     var style = Style.solid
     var shape = Shape.silhouette
     var strength = 0.35, pixelSize = 0.35, margin = 0.0
@@ -80,6 +114,12 @@ struct Settings: Codable, Equatable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         profile = try values.decode(Profile.self, forKey: .profile)
         target = try values.decode(Target.self, forKey: .target)
+        if target == .skin {
+            includeIsolatedSkin = try values.decodeIfPresent(Bool.self, forKey: .includeIsolatedSkin) ?? true
+        } else {
+            includeIsolatedSkin = target == .both
+        }
+        nsfwBlock = try values.decodeIfPresent(Bool.self, forKey: .nsfwBlock) ?? true
         style = try values.decode(Style.self, forKey: .style)
         shape = try values.decode(Shape.self, forKey: .shape)
         strength = try values.decode(Double.self, forKey: .strength)
@@ -89,7 +129,7 @@ struct Settings: Codable, Equatable {
         fastVideoFiltration = try values.decodeIfPresent(Bool.self, forKey: .fastVideoFiltration) ?? false
     }
     var environment: [String: String] {
-        ["FILTER_STYLE":style.rawValue, "FILTER_SHAPE":shape.rawValue, "FILTER_STRENGTH":String(strength),
-         "FILTER_PIXEL_SIZE":String(pixelSize), "FILTER_MARGIN":String(margin), "FILTER_COLOR":color]
+        ["FILTER_STYLE":style.rawValue, "FILTER_SHAPE":skinOnly ? Shape.silhouette.rawValue : shape.rawValue, "FILTER_STRENGTH":String(strength),
+         "FILTER_PIXEL_SIZE":String(pixelSize), "FILTER_MARGIN":skinOnly ? "0" : String(margin), "FILTER_COLOR":color]
     }
 }

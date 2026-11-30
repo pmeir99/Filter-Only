@@ -26,6 +26,27 @@ for r in rows:
 lines += ['', 'The sample set includes two different skin tones, an isolated hand, an 88 px thumbnail and clear controls. Each file is scanned independently. Median and p95 are nearest-rank percentiles over eight files. The app can repeat this comparison on the target Mac.',
           '', '## Gallery differences', '']
 lines += ([f"- {s['file']} expected **{s['expected']}** and produced **{s['decision']}**." for s in misses] or ['All gallery decisions matched the labels.'])
+protection_report = directory / 'protection-benchmark.json'
+if protection_report.is_file():
+    timing = json.loads(protection_report.read_text())
+    lines += ['', '## Adult-content screening', '',
+              'Five warm passes on four fine-art nudity controls (two photographs and two paintings) and three ordinary controls. End-to-end times include import, the selected Nano person filter where applicable, previews and output. The adult check includes input preparation. Nano inference is the model call alone.',
+              '', '| Measurement | Observations | Median | p95 |', '| --- | ---: | ---: | ---: |']
+    for field, title in [('adultCheck', 'Adult check'), ('nanoInference', 'Nano inference'),
+                         ('adultOn', 'Adult inputs · on'), ('adultOff', 'Adult inputs · off'),
+                         ('ordinaryOn', 'Ordinary inputs · on'), ('ordinaryOff', 'Ordinary inputs · off')]:
+        t = timing[field]
+        lines.append(f"| {title} | {t['count']} | {t['medianMS']:.1f} ms | {t['p95MS']:.1f} ms |")
+precision_report = directory / 'classifier-precision.json'
+if precision_report.is_file():
+    precision = json.loads(precision_report.read_text())
+    lines += ['', 'The release build also timed 50 warm Core ML calls per precision on ten source images. These calls use pre-sized inputs in the Python Core ML harness. The native app timings above include its own preprocessing.',
+              '', '| Classifier precision | Median call | p95 | Maximum class-probability error against source |',
+              '| --- | ---: | ---: | ---: |']
+    for name in ['FP32', 'FP16']:
+        row = precision[name]
+        label = 'FP32 (shipped)' if name == 'FP32' else 'FP16 comparison'
+        lines.append(f"| {label} | {row['medianMS']:.1f} ms | {row['p95MS']:.1f} ms | {100 * row['maxProbabilityError']:.3f} percentage points |")
 video_report = directory / 'video-benchmark.json'
 if video_report.is_file():
     video = json.loads(video_report.read_text())
