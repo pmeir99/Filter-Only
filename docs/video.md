@@ -37,6 +37,20 @@ Choose **Compare full rate and fast** on an imported movie. Both runs use the sa
 
 The release repeats the 60 fps fast scan with YOLO26 Nano and Small, with skin detection enabled in both. These fixtures measure exported frame decisions and visible paint. They do not measure silhouette accuracy on natural footage. [Verified measurements](benchmarks.md) · [Fixture generator](../Tools/video_samples.py) · [Shipping-app checks](../Sources/VerifyVideo.swift)
 
+## Measured in the beta build
+
+The Apple silicon verification run for build 37 used a virtual M1 on macOS 26.7.2. Times are wall time for one pass per row with the models warm. The 60 fps clip is 0.4 seconds long.
+
+| Clip and mode | People model with skin | Source → inspected | Masked | Frame mismatches | Total |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 60 fps MP4, full rate | YOLO26 Nano | 24 → 24 | 8 | 0 | 3,137.8 ms |
+| 60 fps MP4, fast | YOLO26 Nano | 24 → 12 | 4 | 0 | 1,453.4 ms |
+| 60 fps MP4, fast | YOLO26 Small | 24 → 12 | 4 | 0 | 1,982.1 ms |
+| 120 fps WebM, fast | YOLO26 Nano | 24 → 6 | 0 | 0 | 808.5 ms |
+| Variable-rate MP4, fast | YOLO26 Nano | 7 → 5 | 2 | 0 | 726.7 ms |
+
+On the 60 fps clip, fast Nano reduced wall time by 54%. Small took 36% longer than fast Nano and produced the same frame decisions. These clips favor clear-cut subjects. The release check reopens exports, verifies mask pixels, checks all six WebM pictures against a separately encoded clear movie and verifies audio timing even when audio outlasts the visual track. The full gallery matched 25 of 25 file labels and 76 of 76 frame or page labels. [Verified Mac run](https://github.com/pmeir99/Filter-Only/actions/runs/46352918287) · [Per-frame evidence and measurements](https://github.com/pmeir99/Filter-Only/actions/runs/46352918287/artifacts/15346998354)
+
 ## Experiments to run next on the M4
 
 | Priority | Experiment | How to decide |
@@ -47,3 +61,9 @@ The release repeats the 60 fps fast scan with YOLO26 Nano and Small, with skin d
 | 4. Tune compute placement | On the same M4 compare Core ML's current all-units scheduling against CPU/Neural Engine and CPU/GPU, with people/skin run concurrently and serially. Keep weights, inputs and thresholds fixed. | Record warmed inference, whole-file time and peak memory for each combination. Choose device-specific settings only after repeatable whole-file gains. [Apple async prediction and memory](https://developer.apple.com/videos/play/wwdc2023/10049/) |
 
 The paired release numbers include the full movie pipeline on the named build Mac. Pixel-buffer pool savings, tracking accuracy and M4 throughput still require separate measurements.
+
+### A video-specific model worth comparing
+
+Robust Video Matting offers a MobileNetV3 Core ML model that estimates a human foreground matte and carries four tensors of temporal state between frames. Its published Core ML variants use fixed input dimensions. In a separate branch, fit a retained frame to one supported size, map the matte back to the original geometry, and clear the state at a shot change or new movie. Keep the existing skin-only detector for exposed-skin decisions. The model authors provide the input and output contract. [Robust Video Matting inference guide](https://github.com/PeterL1n/RobustVideoMatting/blob/master/documentation/inference.md#coreml)
+
+Compare against Nano on the same output timestamps. Label hair and hands in motion, an occluded person returning, two people crossing, a person entering from the edge, and the first clear frames after a cut. Record missed subject pixels, background pixels painted, the longest run of exposed frames, peak memory and end-to-end time on the M4. Those measurements would justify adding another profile to the UI.
