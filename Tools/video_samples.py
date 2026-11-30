@@ -50,6 +50,7 @@ def make_video_samples(out, ffmpeg, frames, flower):
     qa.mkdir(exist_ok=True)
     for rate, stem in [(24, "24"), (30, "30"), ("30000/1001", "2997")]:
         encode(qa / f"clear-{stem}.mp4", [rocket] * 6, rate)
+    encode(qa / "clear-audio.webm", [rocket] * 4, 8, audio=True)
     # Use the same 1-second timeline to compare web delivery containers. Keep
     # the fragmented MP4 initialization and media boxes together for offline use.
     web_frames = [rocket, face, face, coffee]

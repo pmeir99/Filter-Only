@@ -58,7 +58,7 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
         if small {
             anchors = try nativePeople(raster, paddedRetry: true)
             if trace.collectPersonDetails { checkedBodies = anchors.filter { !$0.isFace }.map(\.box) }
-            if anchors.isEmpty { anchors = try FaceBoxes.detect(image) }
+            if anchors.isEmpty { anchors = try FaceBoxes.detect(image, trace: trace) }
         } else {
             anchors = try nativeFaces(raster)
         }
@@ -109,7 +109,8 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
     }
     if trace.collectPersonDetails {
         describePeople(image, people: people, skinOnly: settings.skinOnly, policy: policy,
-                       knownFaces: checkedFaces?.map(\.box), knownBodies: checkedBodies, trace: trace, cache: detailCache)
+                       knownFaces: checkedFaces?.map(\.box), knownBodies: checkedBodies,
+                       hasSkin: skinMatte != nil, trace: trace, cache: detailCache)
     }
     var mattes = people?.mattes ?? []
     if let skinMatte { mattes.append(skinMatte) }

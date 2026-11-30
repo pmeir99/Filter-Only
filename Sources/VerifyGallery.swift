@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 extension Workbench {
     /// Exercise the same actions as the gallery, inspector and movie comparison.
@@ -41,6 +42,62 @@ extension Workbench {
                 throw FilterError.message("Imported masked photo has a visible tile or an invalid comparison")
             }
         }
+        try checkpoint("checking photo navigation and momentary original")
+        guard let first = gallery.first?.result, let last = gallery.last?.result else { throw ScanFailure.unsupported }
+        selected = first.id
+        try check(adjacentGalleryResult(-1) == nil && adjacentGalleryResult(1) == last.id, "Gallery arrow order changed")
+        window.makeKeyAndOrderFront(nil)
+        func holdButton(_ view: NSView) -> HoldOriginalButton? {
+            if let button = view as? HoldOriginalButton { return button }
+            for child in view.subviews { if let button = holdButton(child) { return button } }
+            return nil
+        }
+        var hold: HoldOriginalButton?
+        for _ in 0..<60 {
+            if let content = window.contentView { hold = holdButton(content) }
+            if hold != nil && window.isKeyWindow { break }
+            try await Task.sleep(nanoseconds: 30_000_000)
+        }
+        guard let hold,
+              let down = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [],
+                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                   context: nil, eventNumber: 0, clickCount: 1, pressure: 1),
+              let up = NSEvent.mouseEvent(with: .leftMouseUp, location: NSPoint(x: -30, y: -30), modifierFlags: [],
+                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                   context: nil, eventNumber: 1, clickCount: 1, pressure: 0) else {
+            throw FilterError.message("Missing real hold-to-reveal control in the photo canvas")
+        }
+        hold.mouseDown(with: down)
+        try check(hold.showingOriginal, "Press did not reveal the original")
+        hold.mouseUp(with: up)
+        try check(!hold.showingOriginal, "Release outside the button left the original visible")
+        hold.mouseDown(with: down)
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        try check(!hold.showingOriginal, "Inactive window left the original visible")
+        hold.mouseDown(with: down)
+        stepGallery(1)
+        try await Task.sleep(nanoseconds: 350_000_000)
+        try check(selected == last.id && !hold.showingOriginal && adjacentGalleryResult(1) == nil,
+                  "Navigation carried the revealed original to another item")
+        stepGallery(-1)
+        try check(selected == first.id, "Reverse navigation lost the first photo")
+
+        let pane = NSHostingController(rootView: Preferences(model: self))
+        let settingsWindow = NSWindow(contentViewController: pane)
+        settingsWindow.isReleasedWhenClosed = false
+        settingsWindow.makeKeyAndOrderFront(nil)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let settingsView = pane.view
+        settingsView.displayIfNeeded()
+        if let bitmap = settingsView.bitmapImageRepForCachingDisplay(in: settingsView.bounds) {
+            settingsView.cacheDisplay(in: settingsView.bounds, to: bitmap)
+            if let data = bitmap.representation(using: .png, properties: [:]) {
+                try data.write(to: directory.appendingPathComponent("settings-tabs.png"))
+            }
+        }
+        settingsWindow.close()
+        window.makeKeyAndOrderFront(nil)
+
         try checkpoint("opening the gallery")
         let files = try Sample.all().map(\.file)
         samples()
@@ -77,7 +134,8 @@ extension Workbench {
         try check(inspectedSelection != nil && selected == inspectedSelection, "A background result stole the selection")
         try check(gallery.map(\.file) == files && galleryFinished == files.count, "Gallery order or count changed")
         for item in gallery {
-            guard case let .finished(r, image?) = item.status, image.width > 0, image.height > 0,
+            guard case let .finished(r, image) = item.status, let sample = item.sample,
+                  (image != nil) == sample.allowsGalleryPreview(r), (image?.width ?? 1) > 0,
                   r.preview != nil, r.output != nil, r.summary.file == item.file,
                   r.summary.decision == r.summary.expected, (r.summary.mismatchedFrames ?? []).isEmpty else {
                 if let r = item.result {
@@ -138,7 +196,7 @@ extension Workbench {
         try await waitForRun()
         try check(gallery.first?.result?.summary.decision == "Failed" && gallery.first?.result?.preview == nil &&
                   gallery.last?.result?.summary.decision == "Clear", "A failed sample prevented a sibling from finishing")
-        let evidence = ["preloadedFilteredThumbnails": files.count, "maxConcurrentSamples": peak,
+        let evidence = ["holdToRevealChecks": 3, "navigationChecks": 3, "preloadedFilteredThumbnails": files.count, "maxConcurrentSamples": peak,
                         "moviePassesWithIntermediateProgress": partial.count, "fullFrames": full.inspected,
                         "fastFrames": fast.inspected, "fastDropped": fast.dropped]
         try checkpoint("complete")

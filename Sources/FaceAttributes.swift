@@ -1,7 +1,7 @@
 import CoreGraphics
 import CoreML
 
-/// The detected box is bottom-left normalized. The upstream bbox serving path
+/// The landmark-validated YuNet box is bottom-left normalized. The bbox serving path
 /// clips the tight face to the source and converts it to top-left pixel coordinates.
 func faceAttributeCropRect(_ image: CGImage, face: CGRect, policy: Policy) -> CGRect? {
     guard !face.isNull, !face.isInfinite, !face.isEmpty,

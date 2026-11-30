@@ -40,11 +40,11 @@ func verifyBundle(_ output: URL) async throws {
     let all = try Sample.all(), policy = try Policy.current()
     var reports = [Summary](), comparisons = [BenchRow](), faults = [String]()
     for s in all {
-        let r = try await pipeline(s.url,settings:Settings(),policy:policy,expected:s.expected(.both))
+        let r = try await pipeline(s.url,settings:Settings(),policy:policy,expected:s.expected(Settings()))
         reports.append(r.summary)
         try r.exportReport(to:output.appendingPathComponent(s.file+".json"))
         print(s.file,r.summary.decision,r.summary.totalMS,r.summary.reason)
-        if let labels = s.expectedFrames, labels.count != r.summary.frames || r.summary.mismatchedFrames != [] {
+        if let labels = s.expectedFrames(for: Settings()), labels.count != r.summary.frames || r.summary.mismatchedFrames != [] {
             faults.append("Frame-level mismatch: " + s.file + " " + String(describing:r.summary.mismatchedFrames))
         }
         if r.summary.decision == "Failed" { faults.append(s.file + ": " + r.summary.reason) }
@@ -71,7 +71,7 @@ func verifyBundle(_ output: URL) async throws {
         for pass in ["First pass","Repeat"] {
             var result = [Summary]()
             for s in chosen {
-                let r = try await pipeline(s.url,settings:settings,policy:policy,expected:s.expected(.both))
+                let r = try await pipeline(s.url,settings:settings,policy:policy,expected:s.expected(settings))
                 result.append(r.summary)
                 if r.summary.decision == "Failed" { faults.append(profile.rawValue + " · " + s.file + " · " + r.summary.reason) }
             }
@@ -88,6 +88,10 @@ func verifyBundle(_ output: URL) async throws {
     catch { faults.append("Regional painting · " + error.localizedDescription) }
     do { try await verifyVideos(all, policy: policy, into: output) }
     catch { faults.append("Video · " + error.localizedDescription) }
+    do { try await verifyInlinePlayback(all, policy: policy, directory: output) }
+    catch { faults.append("Inline playback · " + error.localizedDescription) }
+    do { try await verifyGalleryProtection(all, policy: policy, into: output) }
+    catch { faults.append("Gallery protection · " + error.localizedDescription) }
     let environment = ProcessInfo.processInfo.environment
     if let fixtures = environment["FILTER_TEST_FIXTURES"] {
         do {

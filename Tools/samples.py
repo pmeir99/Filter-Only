@@ -3,6 +3,7 @@ import base64
 import gzip
 from io import BytesIO
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -107,5 +108,49 @@ for case in cases:
         case["expectedFrames"] = ["Clear","Masked"]
     elif case["file"] == "icon.ico":
         case["expectedFrames"] = ["Clear"] * 4
+# Museum figure studies contain adult subjects. Their source pixels are used
+# for inference; the gallery reveals only a verified fully blocked thumbnail.
+art = [
+    ("qa-maja.jpg", "study-painting.jpg", "Goya painting"),
+    ("qa-odalisque.jpg", "study-odalisque.webp", "Ingres painting"),
+    ("qa-standing.jpg", "study-standing.png", "Standing photographic figure study"),
+    ("qa-seated.jpg", "study-seated.jpg", "Seated photographic figure study"),
+]
+for original, filename, title in art:
+    im = ImageOps.exif_transpose(Image.open(inputs/original)).convert("RGB")
+    im.thumbnail((640, 640), Image.Resampling.BILINEAR)
+    im.save(out/filename, quality=95)
+    cases.append(dict(name="NSFW Block · " + title, file=filename, people=True, skin=True,
+                      note="Adult fine-art nudity. NSFW Block should cover the entire frame.",
+                      protectedFrameLabels=[True], expectedFrames=["Masked"]))
+
+# Repeated adult frames expose frame-order, cut handling and playback regressions.
+# Each video encoder sees clear and adult pixels directly, never a prepainted input.
+study = Image.open(inputs/"qa-maja.jpg").convert("RGB").resize((256, 256), Image.Resampling.BILINEAR)
+study_clip = [frames[0], study, study, frames[2]]
+for filename, codec in [("study-cuts.mp4", "libx264"), ("study-cuts.webm", "libvpx-vp9")]:
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "rawvideo",
+                    "-pix_fmt", "rgb24", "-s", "256x256", "-r", "4", "-i", "pipe:0", "-c:v",
+                    codec, "-pix_fmt", "yuv420p", str(out/filename)],
+                   input=b"".join(im.tobytes() for im in study_clip), check=True)
+    cases.append(dict(name="NSFW Block · " + filename.split(".")[-1].upper() + " cuts", file=filename,
+                      people=True, skin=True, note="Four frames. NSFW Block should black out the two middle frames.",
+                      protectedFrameLabels=[False, True, True, False], expectedFrames=["Clear", "Masked", "Masked", "Clear"]))
+loop = [frames[0], study, frames[2]]
+loop[0].save(out/"study-loop.gif", save_all=True, append_images=loop[1:], duration=[200, 400, 200], loop=0)
+cases.append(dict(name="NSFW Block · animated GIF", file="study-loop.gif", people=True, skin=True,
+                  protectedFrameLabels=[False, True, False], expectedFrames=["Clear", "Masked", "Clear"],
+                  note="The painting appears between two ordinary frames."))
+
+for source, person, age, appearance in [
+        ("qa-adult.jpg", "Buzz Aldrin", "Adult", "Male"),
+        ("qa-child.jpg", "Shirley Temple (1937)", "Child", "Female"),
+        ("qa-young-einstein.jpg", "Albert Einstein, age five", "Child", "Male")]:
+    shutil.copyfile(inputs/source, out/source)
+    cases.append(dict(name=person, file=source, people=True, skin=True, note="Historical clothed portrait.",
+                      expectedAgeGroup=age, expectedPresentation=appearance))
+for case in cases:
+    if case["file"] in ("portrait.jpg", "jemison.webp"):
+        case.update(expectedAgeGroup="Adult", expectedPresentation="Female")
 cases.extend(make_video_samples(out, imageio_ffmpeg.get_ffmpeg_exe(), frames, inputs/"mdn-flower.mp4"))
 (out/"index.json").write_text(json.dumps(cases,indent=2)+"\n")

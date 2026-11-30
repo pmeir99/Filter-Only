@@ -106,41 +106,41 @@ private func detailBodies(_ image: CGImage) throws -> [CGRect] {
 /// Report-only work. An optional classifier or localizer failure cannot turn a
 /// masked decision into a clear result or prevent the filtered export.
 func describePeople(_ image: CGImage, people: ConfirmedPeople?, skinOnly: Bool, policy: Policy,
-                    knownFaces: [CGRect]?, knownBodies: [CGRect]?, trace: ScanTimings,
+                    knownFaces: [CGRect]?, knownBodies: [CGRect]?, hasSkin: Bool, trace: ScanTimings,
                     cache: FaceAttributeCache?) {
     trace.next("Person details")
     var bodies = people?.mattes.flatMap(\.regions) ?? []
-    var faces = knownFaces ?? trace.referenceFaces
-    let faceOnlyRegions = people?.faces ?? []
+    var standalone = (people?.faces ?? []) + (trace.referenceStandaloneFaces ?? [])
+    var detected: [CGRect] = []
     do {
         if skinOnly {
-            // Skin masks have no person IDs; hands and feet are not person boxes.
-            // Request only the observations not already produced during masking.
-            if let knownBodies {
-                bodies = knownBodies
-                if faces == nil { faces = try nativeFaces(image).map(\.box) }
-            } else if faces == nil {
-                let anchors = try nativePeople(image, paddedRetry: false)
-                bodies = anchors.filter { !$0.isFace }.map(\.box)
-                faces = anchors.filter(\.isFace).map(\.box)
-            } else {
-                bodies = try detailBodies(image)
+            // Skin components need not correspond to a person. Reuse body and
+            // face evidence from masking when available; a body-only pass can
+            // still report a person facing away without running a face classifier.
+            bodies = try knownBodies ?? detailBodies(image)
+            standalone += knownFaces ?? []
+            if bodies.isEmpty && standalone.isEmpty && !hasSkin {
+                trace.personDetails = []
+                return
             }
         } else {
             guard people != nil else { trace.personDetails = []; return }
             if let referenceBodies = trace.referenceBodies { bodies = uniqueBoxes(referenceBodies) }
-            if faces == nil { faces = try nativeFaces(image).map(\.box) }
         }
+        // Vision and YuNet may frame the same face differently enough to change
+        // the result. Use the tight five-landmark-validated boxes for inference.
+        detected = try FaceBoxes.detect(image, trace: trace).map(\.box)
     } catch {
         trace.personDetailsError = "Person details unavailable: " + error.localizedDescription
     }
 
-    // Reference recognition can localize the same face with both Vision and
-    // YuNet. Its explicit face masks and skin-only face detections can also be
-    // valid reports when a body rectangle was unavailable.
-    let detected = uniqueBoxes((faces ?? []) + faceOnlyRegions + (trace.referenceStandaloneFaces ?? []))
-    let standalone = skinOnly ? detected : uniqueBoxes(faceOnlyRegions + (trace.referenceStandaloneFaces ?? []))
-    for face in standalone where !bodies.contains(where: { containsFace($0, face) }) {
+    if skinOnly {
+        // Keep YuNet's precise bounds when both localizers saw one face.
+        standalone = detected + standalone.filter { face in
+            !detected.contains(where: { containsFace($0, face) || containsFace(face, $0) })
+        }
+    }
+    for face in uniqueBoxes(standalone) where !bodies.contains(where: { containsFace($0, face) }) {
         bodies.append(face)
     }
     bodies = ordered(bodies)

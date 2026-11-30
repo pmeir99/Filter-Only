@@ -73,8 +73,11 @@ final class Job {
         try Data().write(to: log); records = try FileHandle(forWritingTo: log)
         summary = Summary(file: file.lastPathComponent, settings: settings, policy: policy, expected: expected)
         if settings.nsfwBlock { summary.fullyBlockedFrames = 0 }
-        if expected != nil, let labels = (try? Sample.all())?.first(where:{ $0.file == file.lastPathComponent })?.expectedFrames {
-            summary.expectedFrames = labels; summary.mismatchedFrames = []
+        if expected != nil, let sample = (try? Sample.all())?.first(where: { $0.file == file.lastPathComponent }),
+           let labels = sample.expectedFrames(for: settings) {
+            summary.expectedFrames = labels
+            summary.expectedFullBlocks = sample.expectedFullBlocks(for: settings)
+            summary.mismatchedFrames = []
         }
     }
     /// Vision and the codecs can wait for their own dispatch work. Suspend the
@@ -113,7 +116,11 @@ final class Job {
         if let labels = summary.expectedFrames, labels.indices.contains(labelIndex) {
             f.expected = labels[labelIndex]
             if f.expected == "Masked" { expectedMaskOnOutput = true }
-            if f.decision != f.expected { summary.mismatchedFrames?.append(f.index) }
+            if let fullBlocks = summary.expectedFullBlocks, fullBlocks.indices.contains(labelIndex) {
+                f.expectedFullyBlocked = fullBlocks[labelIndex]
+            }
+            let wrongCoverage = f.expectedFullyBlocked.map { $0 != (f.decision == "Masked" && f.adult?.blocksFrame == true) } ?? false
+            if f.decision != f.expected || wrongCoverage { summary.mismatchedFrames?.append(f.index) }
         }
         var data = try JSONEncoder().encode(f); data.append(10); try records.write(contentsOf: data)
         summary.frames += 1

@@ -43,9 +43,10 @@ struct PersonDetailsPanel: View {
                             if let reason = person.reason { Text(reason).foregroundStyle(.secondary) }
                         }.accessibilityElement(children: .combine)
                     }
+                    if let error = frame.personDetailsError { Text(error).foregroundStyle(.secondary) }
                 }
             } else {
-                Text("Estimates unavailable for this frame.").foregroundStyle(.secondary)
+                Text(frame.personDetailsError ?? "Estimates unavailable for this frame.").foregroundStyle(.secondary)
             }
         }
         .font(.caption)

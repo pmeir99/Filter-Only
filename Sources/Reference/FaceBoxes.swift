@@ -32,7 +32,15 @@ enum FaceBoxes {
         }
     }
 
-    static func detect(_ image: CGImage) throws -> [PersonAnchor] {
+    /// All callers here use the same upright analysis raster within one frame.
+    static func detect(_ image: CGImage, trace: ScanTimings) throws -> [PersonAnchor] {
+        if let cached = trace.detailFaceAnchors { return cached }
+        let faces = try detect(image)
+        if trace.collectPersonDetails { trace.detailFaceAnchors = faces }
+        return faces
+    }
+
+    private static func detect(_ image: CGImage) throws -> [PersonAnchor] {
         guard let model else { throw ScanFailure.unsupported }
         var optional: CVPixelBuffer?
         guard CVPixelBufferCreate(nil,edge,edge,kCVPixelFormatType_32BGRA,nil,&optional) == kCVReturnSuccess,

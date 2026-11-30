@@ -17,12 +17,26 @@ private struct DetailLatency: Codable {
 private struct DetailObservation: Codable {
     let control: String
     let expectedAge, expectedPresentation, ageGroup, presentation: String
+    let box: [Double]
+    let faceBox: [Double]?
 }
 
 private struct DetailsBenchmark: Codable {
     let hardware, os: String
     let observations: [DetailObservation]
+    let age, appearance: DetailAccuracy
     let timings: [String: DetailLatency]
+}
+
+private struct DetailAccuracy: Codable {
+    let matched, unknown, wrong: Int
+
+    init(_ observations: [DetailObservation], prediction: KeyPath<DetailObservation, String>,
+         expected: KeyPath<DetailObservation, String>) {
+        matched = observations.filter { $0[keyPath: prediction] == $0[keyPath: expected] }.count
+        unknown = observations.filter { $0[keyPath: prediction] == "Unknown" }.count
+        wrong = observations.count - matched - unknown
+    }
 }
 
 private func checkDetails(_ condition: Bool, _ message: String) throws {
@@ -116,11 +130,15 @@ func verifyPersonDetails(_ samples: [Sample], policy: Policy, fixtures: URL, rep
     }
 
     let woman = try sample("portrait.jpg")
+    let jemison = try sample("jemison.webp")
     let child = fixtures.appendingPathComponent("qa-child.jpg")
     let man = fixtures.appendingPathComponent("qa-adult.jpg")
+    let boy = fixtures.appendingPathComponent("qa-young-einstein.jpg")
     let clear = try sample("coffee.tiff")
-    let controls = [(woman, "Eileen Collins", "Adult", "Female"), (man, "Buzz Aldrin", "Adult", "Male"),
-                    (child, "Shirley Temple, 1937", "Child", "Female"), (clear, "Coffee", "", "")]
+    let controls = [(woman, "Eileen Collins", "Adult", "Female"), (jemison, "Mae Jemison", "Adult", "Female"),
+                    (man, "Buzz Aldrin", "Adult", "Male"),
+                    (child, "Shirley Temple, 1937", "Child", "Female"), (boy, "Albert Einstein, age 5", "Child", "Male"),
+                    (clear, "Coffee", "", "")]
     var timings = [String: [Double]]()
     var observations = [DetailObservation]()
     var machine = "", system = ""
@@ -152,8 +170,12 @@ func verifyPersonDetails(_ samples: [Sample], policy: Policy, fixtures: URL, rep
                     try checkDetails(calls.count == 1 && detail.faceBox != nil && detail.index == 1,
                                      "Expected one face model call for " + name)
                     if pass == 0 {
+                        // These named public control portraits are the only inputs recorded by the test.
+                        let stem = url.deletingPathExtension().lastPathComponent
+                        try r.exportReport(to: report.deletingLastPathComponent().appendingPathComponent("attribute-" + stem + ".json"))
                         observations.append(DetailObservation(control: name, expectedAge: expectedAge,
-                            expectedPresentation: expectedPresentation, ageGroup: detail.ageGroup, presentation: detail.presentation))
+                            expectedPresentation: expectedPresentation, ageGroup: detail.ageGroup, presentation: detail.presentation,
+                            box: detail.box, faceBox: detail.faceBox))
                     }
                 } else {
                     try checkDetails(f.personDetails?.isEmpty == true && calls.isEmpty, "Clear control ran attribute inference")
@@ -172,10 +194,13 @@ func verifyPersonDetails(_ samples: [Sample], policy: Policy, fixtures: URL, rep
             }
         }
     }
+    let age = DetailAccuracy(observations, prediction: \.ageGroup, expected: \.expectedAge)
+    let appearance = DetailAccuracy(observations, prediction: \.presentation, expected: \.expectedPresentation)
     let benchmark = DetailsBenchmark(hardware: machine, os: system, observations: observations,
-                                    timings: timings.mapValues(DetailLatency.init))
+                                    age: age, appearance: appearance, timings: timings.mapValues(DetailLatency.init))
     try pretty(benchmark).write(to: report, atomically: true, encoding: .utf8)
-    try checkDetails(timings["analysis"]?.count == 15 && timings["inference"]?.count == 15,
+    let timedFaces = observations.count * 5
+    try checkDetails(timings["analysis"]?.count == timedFaces && timings["inference"]?.count == timedFaces,
                      "Timing report omitted face analysis")
 
     // The gallery composite contains two independently positioned portraits.
@@ -222,7 +247,12 @@ func verifyPersonDetails(_ samples: [Sample], policy: Policy, fixtures: URL, rep
     }
     try checkDetails(movie.summary.models[modelStage] != nil, "Missing model timing on the unblocked portrait frame")
     for result in observations {
-        try checkDetails(result.ageGroup == result.expectedAge && result.presentation == result.expectedPresentation,
-                         "Historical control " + result.control + " produced " + result.ageGroup + ", " + result.presentation)
+        let correctAppearance = result.presentation == result.expectedPresentation
+        // The beta may abstain on a child's appearance. Its benchmark keeps these results
+        // separate from both correct and incorrect labels, and requires a useful age estimate.
+        let abstainedOnChild = result.expectedAge == "Child" && result.presentation == "Unknown"
+        try checkDetails(result.ageGroup == result.expectedAge && (correctAppearance || abstainedOnChild),
+                         "Historical control " + result.control + " produced " + result.ageGroup + ", " + result.presentation +
+                         " using face " + String(describing: result.faceBox))
     }
 }

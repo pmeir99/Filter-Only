@@ -238,7 +238,7 @@ func recognize(_ thumb: CGImage, longestEdge: Int, settings env: [String:String]
     let raster = try recognitionRaster(thumb)
     var anchors = try nativePeople(raster,paddedRetry:longestEdge<=96)
     trace.next("faceLandmarks")
-    anchors += try FaceBoxes.detect(thumb)
+    anchors += try FaceBoxes.detect(thumb, trace: trace)
     trace.next("objectDetection")
     anchors += try objectPeople(raster)
     // With no anchors, only a hand can change a clear result. For tiny artwork
@@ -322,7 +322,6 @@ func recognize(_ thumb: CGImage, longestEdge: Int, settings env: [String:String]
     }
     let faceOvals = supportingFaces.map { anchors[$0].box }
     if trace.collectPersonDetails {
-        trace.referenceFaces = anchors.filter(\.isFace).map(\.box)
         trace.referenceBodies = confirmed.sorted().filter { !anchors[$0].isFace && !anchors[$0].hand }.map { anchors[$0].box }
         trace.referenceStandaloneFaces = confirmed.sorted().filter { anchors[$0].isFace }.map { anchors[$0].box }
     }

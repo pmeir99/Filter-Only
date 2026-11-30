@@ -51,7 +51,7 @@ details_report = directory / 'person-details-benchmark.json'
 if details_report.is_file():
     details = json.loads(details_report.read_text())
     lines += ['', '## Person details (Beta)', '',
-              'Five warm passes alternated enabled and disabled scans. End-to-end measurements include import, filtering, preview and export. Face-model timing covers one 128 px face. Complete analysis also includes face localization, alignment and matching.',
+              'Five warm passes alternated enabled and disabled scans. End-to-end measurements include import, filtering, preview and export. Face-model timing covers one 128 px face. Complete analysis also includes face localization, crop preparation and matching.',
               '', '| Measurement | Observations | Median | p95 |', '| --- | ---: | ---: | ---: |']
     for key, label in [('inference', 'Face model'), ('analysis', 'Complete face analysis'),
                        ('faceOff', 'Portrait, off'), ('faceOn', 'Portrait, on'),

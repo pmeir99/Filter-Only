@@ -2,6 +2,20 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 [[ "$(uname -sm)" == "Darwin arm64" ]] || { echo "An Apple silicon Mac is required." >&2; exit 1; }
+# Build Liquid Glass for macOS 26 while preserving the legacy runtime fallback.
+sdk_supports_glass() {
+  local sdk
+  sdk=$(xcrun --sdk macosx --show-sdk-version 2>/dev/null) || return 1
+  [[ ${sdk%%.*} =~ ^[0-9]+$ ]] && (( ${sdk%%.*} >= 26 ))
+}
+if ! sdk_supports_glass; then
+  for xcode in /Applications/Xcode*.app; do
+    [[ -d "$xcode/Contents/Developer" ]] || continue
+    export DEVELOPER_DIR="$xcode/Contents/Developer"
+    sdk_supports_glass && break
+  done
+fi
+sdk_supports_glass || { echo "Building Filter Only requires the macOS 26 SDK or newer." >&2; exit 1; }
 export MACOSX_DEPLOYMENT_TARGET=14.0
 build=.build
 cache="$build/assets"

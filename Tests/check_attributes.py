@@ -8,11 +8,13 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image
 
-# Rectangles use normalized top-left coordinates of independently chosen cropped faces.
+# Fixed top-left boxes from the upstream ONNX YuNet detector isolate conversion
+# accuracy from any Core ML or platform variation in the detector itself.
 CASES = [
-    ("astronaut.png", (.345, .135, .53, .345)),
-    ("qa-child.jpg", (.29, .16, .80, .70)),
-    ("qa-adult.jpg", (.475, .186, .676, .413)),
+    ("astronaut.png", (.3485, .1224, .5275, .3412)),
+    ("qa-child.jpg", (.2918, .1811, .8011, .6441)),
+    ("qa-adult.jpg", (.5036, .2307, .6641, .4029)),
+    ("qa-young-einstein.jpg", (.4309, .1933, .5615, .2984)),
 ]
 MEAN = np.array([.485, .456, .406], dtype=np.float32)
 STD = np.array([.229, .224, .225], dtype=np.float32)

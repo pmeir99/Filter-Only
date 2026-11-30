@@ -110,5 +110,9 @@
   "mdn-flower.mp4": [
     "https://raw.githubusercontent.com/mdn/interactive-examples/9991b045e1561681d3ffc66215b92f68531ec97b/live-examples/media/cc0-videos/flower.mp4",
     "0cd83d944a6ca7822b4a8306cecc60a36e859b041f6702c6a1ad9ead78924451"
+  ],
+  "qa-young-einstein.jpg": [
+    "https://upload.wikimedia.org/wikipedia/commons/4/40/The_5-year-old_Einstein.jpg",
+    "c159f5771f2b51e40b1be4552935a8c8cbbab068b705707fcb18de1b49c18c8f"
   ]
 }

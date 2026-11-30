@@ -9,3 +9,15 @@ https://creativecommons.org/licenses/by/4.0/
 Sample derivatives resize, re-encode, rotate and combine these images for format and recognition testing.
 Flower video: CC0 footage from MDN Interactive Examples, excerpted for the offline video gallery.
 https://interactive-examples.mdn.mozilla.net/pages/tabbed/video.html
+
+Adult figure studies in the protection samples (also used in masked movie and animation sequences):
+https://commons.wikimedia.org/wiki/File:Grandeodalisque.jpg
+See Tools/assets.json for the specific public-domain Goya, Ingres and Gaudenzio Marconi originals.
+
+Historical portrait sources:
+Buzz Aldrin: NASA. https://commons.wikimedia.org/wiki/File:Buzz_Aldrin.jpg
+Shirley Temple, age eight: Los Angeles Times photographic collection, UCLA Library, CC BY 4.0.
+https://commons.wikimedia.org/wiki/File:Shirley_1937_crop.jpg
+https://creativecommons.org/licenses/by/4.0/
+Albert Einstein, age five: Josef Albert, public domain. https://commons.wikimedia.org/wiki/File:The_5-year-old_Einstein.jpg
+The application resizes and re-encodes these images for offline comparisons.

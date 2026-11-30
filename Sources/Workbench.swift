@@ -44,6 +44,27 @@ import UniformTypeIdentifiers
         }
     }
     var task: Task<Void,Never>?
+    private var standaloneResults = [UUID]()
+
+    func adjacentGalleryResult(_ offset: Int) -> UUID? {
+        guard offset == -1 || offset == 1, let selected else { return nil }
+        let ids: [UUID]
+        if gallery.contains(where: { $0.result?.id == selected }) {
+            ids = gallery.compactMap { item in
+                guard let result = item.result, result.preview != nil, result.output != nil else { return nil }
+                return result.id
+            }
+        } else {
+            ids = standaloneResults
+        }
+        guard let current = ids.firstIndex(of: selected), ids.indices.contains(current + offset) else { return nil }
+        return ids[current + offset]
+    }
+
+    func stepGallery(_ offset: Int) {
+        if let destination = adjacentGalleryResult(offset) { selected = destination }
+    }
+
     var current: ResultFile? { results.first { $0.id == selected } }
     init() {
         settings = UserDefaults.standard.data(forKey:"filter.settings").flatMap { try? JSONDecoder().decode(Settings.self,from:$0) } ?? Settings()
@@ -78,14 +99,14 @@ import UniformTypeIdentifiers
     func add(_ result: ResultFile) {
         results.append(result); selected = result.id
     }
-    func run(_ list: [(URL,String?)]) {
+    func run(_ list: [(URL,String?)], recordStandalone: Bool = true) {
         if list.count > 1 {
             runGallery(list.map { GalleryItem(url: $0.0, sample: nil, expected: $0.1) }, warmup: warmup)
             return
         }
         guard !busy, !list.isEmpty else { return }
         selected = nil
-        scan(list.map { (url: $0.0, expected: $0.1, settings: settings) })
+        scan(list.map { (url: $0.0, expected: $0.1, settings: settings) }, recordStandalone: recordStandalone)
     }
     func compareVideo(_ result: ResultFile) {
         var source = settings
@@ -93,10 +114,10 @@ import UniformTypeIdentifiers
         var fast = source
         fast.fastVideoFiltration = true
         let sample = result.summary.expected == nil ? nil : (try? Sample.all())?.first { $0.file == result.summary.file }
-        let expected = sample?.expected(settings.target)
+        let expected = sample?.expected(settings)
         scan([(result.input, expected, source), (result.input, expected, fast)])
     }
-    private func scan(_ list: [(url: URL, expected: String?, settings: Settings)]) {
+    private func scan(_ list: [(url: URL, expected: String?, settings: Settings)], recordStandalone: Bool = false) {
         guard !busy, !list.isEmpty else { return }
         busy = true; progress = "Preparing files…"
         task = Task {
@@ -111,6 +132,7 @@ import UniformTypeIdentifiers
                     let result = try await pipeline(item.url, settings: item.settings, policy: policy,
                                                     expected: item.expected, warmup: warmup, movieProgress: movie)
                     try Task.checkCancellation()
+                    if recordStandalone, result.preview != nil, result.output != nil { standaloneResults.append(result.id) }
                     add(result)
                 }
             } catch is CancellationError {} catch { message = error.localizedDescription }
@@ -133,7 +155,7 @@ import UniformTypeIdentifiers
                         for (i,sample) in photos.enumerated() {
                             try Task.checkCancellation()
                             progress = "\(profile.rawValue) · \(pass) · \(i+1)/\(photos.count)"
-                            let result = try await pipeline(sample.url,settings:config,policy:policy,expected:sample.expected(config.target),warmup:warmup)
+                            let result = try await pipeline(sample.url,settings:config,policy:policy,expected:sample.expected(config),warmup:warmup)
                             summaries.append(result.summary); add(result)
                         }
                         bench.append(benchmarkRow(profile:profile,pass:pass,results:summaries))
@@ -162,7 +184,7 @@ import UniformTypeIdentifiers
     }
     func rescan(_ result: ResultFile) {
         let sample = result.summary.expected == nil ? nil : (try? Sample.all())?.first { $0.file == result.summary.file }
-        run([(result.input,sample?.expected(settings.target))])
+        run([(result.input,sample?.expected(settings))], recordStandalone: false)
     }
     func checkConfig(quiet: Bool = false) {
         Task { do { let status = try await Policy.refresh(); if !quiet { message = status } }
@@ -212,7 +234,7 @@ struct Studio: View {
                     SampleGallery(model: model)
                 } else if let result = model.current {
                     HSplitView {
-                        PhotoCanvas(result: result).id(result.id)
+                        PhotoCanvas(result: result, model: model).id(result.id)
                         Inspector(result:result,model:model).frame(minWidth:250,idealWidth:290,maxWidth:380)
                     }
                 } else if model.busy {
@@ -342,9 +364,7 @@ struct Preferences: View {
     var body: some View {
         VStack(alignment:.leading) {
             Text("Filter settings").font(.title2.bold()).padding([.horizontal,.top])
-            Picker("Settings section", selection: $pane) {
-                ForEach(Pane.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden().padding(.horizontal)
+            SettingsTabs(items: Pane.allCases, selection: $pane).padding(.horizontal)
             Form {
                 switch pane {
                 case .filters:
