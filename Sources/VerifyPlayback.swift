@@ -78,12 +78,12 @@ private func verifyAnimationPlayback(_ samples: [Sample], policy: Policy, fixtur
         }
         let stream = try await AnimationReader.open(result, edge: 64)
         guard stream.count == 2, stream.passes == passes else {
-            throw FilterError.message("Incorrect frame or play count for " + suffix)
+            throw FilterError.message("Incorrect frame or play count for \(suffix): decoded \(stream.count) frames, \(stream.passes) plays; expected 2 frames, \(passes) plays.")
         }
         let first = try await stream.frame(0), second = try await stream.frame(1)
         guard first.image.width == 64, second.image.height == 64,
               abs(first.delay - 0.14) < 0.007, abs(second.delay - 0.26) < 0.007 else {
-            throw FilterError.message("Incorrect preview dimensions or frame delays for " + suffix)
+            throw FilterError.message("Incorrect preview for \(suffix): \(first.image.width)×\(first.image.height) and \(second.image.width)×\(second.image.height); delays \(first.delay), \(second.delay). Expected 64×64 and delays 0.14, 0.26 s.")
         }
         let state = AnimationPlayback()
         defer { state.reset() }
