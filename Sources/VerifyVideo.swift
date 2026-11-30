@@ -100,7 +100,8 @@ private func inspectMovieOutput(_ result: ResultFile, sample: Sample, sourceLabe
             for i in stride(from: 0, to: rgb.count, by: 4) {
                 for c in 0..<3 { difference += abs(Int(rgb[i + c]) - Int(reference[i + c])) }
             }
-            try checkVideo(Double(difference) / (32 * 32 * 3) < 15, "Dropped portrait visible in clear fast export")
+            let meanError = Double(difference) / (32 * 32 * 3)
+            try checkVideo(meanError < 15, "Clear output differs from the rocket control at frame \(count + 1), RGB mean error \(meanError)")
         }
         count += 1
     }
@@ -110,9 +111,18 @@ private func inspectMovieOutput(_ result: ResultFile, sample: Sample, sourceLabe
 func verifyVideos(_ samples: [Sample], policy: Policy, into directory: URL) async throws {
     try verifyCadenceAndSettings()
     let root = Bundle.main.resourceURL!.appendingPathComponent("Samples")
-    guard let rocket = CIImage(contentsOf: root.appendingPathComponent("rocket.bmp")) else { throw ScanFailure.unsupported }
-    let clearReference = thumbnailRGB(rocket)
-    var rows = [Summary]()
+    // Compare moving pictures with an independently encoded all-rocket clip.
+    // Both references then use the movie decoder's video color range and the
+    // same 256 px framing as the WebM, including the fixture's resize kernel.
+    let control = AVURLAsset(url: root.appendingPathComponent("timing/clear-30.mp4"))
+    guard let controlTrack = try await control.loadTracks(withMediaType: .video).first else { throw ScanFailure.unsupported }
+    let controlReader = try MovieReader(control, controlTrack)
+    guard let sampleBuffer = try controlReader.next(), let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+        throw ScanFailure.unsupported
+    }
+    let clearReference = thumbnailRGB(CIImage(cvPixelBuffer: buffer))
+    controlReader.reader.cancelReading()
+    var rows = [Summary](), exportFailures = [String]()
     for file in ["motion-60.mp4", "burst-120.webm", "variable-rate.mp4"] {
         guard let sample = samples.first(where: { $0.file == file }), let labels = sample.expectedFrames else {
             throw FilterError.message("Missing video control " + file)
@@ -157,9 +167,18 @@ func verifyVideos(_ samples: [Sample], policy: Policy, into directory: URL) asyn
                 try checkVideo(result.summary.mismatchedFrames == [] &&
                                result.summary.decision == (file == "burst-120.webm" ? "Clear" : "Masked"),
                                "Frame decisions changed for " + file + " " + profile.rawValue)
-                try await inspectMovieOutput(result, sample: sample, sourceLabels: labels, times: times,
-                                             videoDuration: duration, audioDuration: audioDuration,
-                                             clearReference: file == "burst-120.webm" ? clearReference : nil)
+                do {
+                    try await inspectMovieOutput(result, sample: sample, sourceLabels: labels, times: times,
+                                                 videoDuration: duration, audioDuration: audioDuration,
+                                                 clearReference: file == "burst-120.webm" ? clearReference : nil)
+                } catch {
+                    // Only bundled QA controls reach this path. Preserve the actual
+                    // pixels so a failed comparison can be diagnosed off the runner.
+                    exportFailures.append(stem + " · " + error.localizedDescription)
+                    if let out = result.output {
+                        try FileManager.default.copyItem(at: out, to: directory.appendingPathComponent(stem + ".mov"))
+                    }
+                }
             }
         }
     }
@@ -175,4 +194,5 @@ func verifyVideos(_ samples: [Sample], policy: Policy, into directory: URL) asyn
         }
     }
     try pretty(rows).write(to: directory.appendingPathComponent("video-benchmark.json"), atomically: true, encoding: .utf8)
+    if !exportFailures.isEmpty { throw FilterError.message(exportFailures.joined(separator: "\n")) }
 }
