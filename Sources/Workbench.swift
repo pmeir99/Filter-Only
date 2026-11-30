@@ -62,7 +62,7 @@ import UniformTypeIdentifiers
         do {
             let samples = try Sample.all()
             if compare { compareProfiles(samples); return }
-            runGallery(samples.map { GalleryItem(url: $0.url, sample: $0, expected: $0.expected(settings.target)) }, warmup: warmup)
+            runGallery(samples, warmup: warmup)
         } catch { message = error.localizedDescription }
     }
     func add(_ result: ResultFile) {

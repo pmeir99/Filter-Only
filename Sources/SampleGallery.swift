@@ -42,6 +42,11 @@ extension Workbench {
         }.count
     }
 
+    func runGallery(_ samples: [Sample], warmup: Task<Void, Never>?) {
+        let items = samples.map { GalleryItem(url: $0.url, sample: $0, expected: $0.expected(settings.target)) }
+        runGallery(items, warmup: warmup)
+    }
+
     func runGallery(_ items: [GalleryItem], warmup: Task<Void, Never>?) {
         guard !busy, !items.isEmpty else { return }
         let chosen = settings
