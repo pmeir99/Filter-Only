@@ -88,22 +88,27 @@ jobs:
           xcrun swiftc -O -parse-as-library Sources/Reference/PersonMask.swift Tests/person_regions.swift -o "$RUNNER_TEMP/regions"
           "$RUNNER_TEMP/regions"
           bash build.sh
-      - name: Exercise the shipping app after relocation
+      - name: Verify the packaged window, sample gallery and movie progress
         if: steps.claim.outputs.won == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           ditto -x -k dist/Filter-Only.zip "$RUNNER_TEMP/Relocated Filter"
           app="$RUNNER_TEMP/Relocated Filter/Filter Only.app"
           codesign --verify --deep --strict "$app"
           bash Tests/update_swap.sh "$app/Contents/Helpers/replace"
+          python3 Tests/check_window.py "$app/Contents/MacOS/FilterOnly" "$PWD/dist/diagnostics/window.json"
+      - name: Verify media outputs and signed updates
+        if: steps.claim.outputs.won == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
           metadata="$RUNNER_TEMP/previous-release.json"
           if gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$metadata"; then
             export FILTER_TEST_RELEASE_METADATA="$metadata"
           fi
           unset GH_TOKEN
-          mkdir -p dist/diagnostics
-          "$app/Contents/MacOS/FilterOnly" --verify-window "$PWD/dist/diagnostics/window.json"
+          app="$RUNNER_TEMP/Relocated Filter/Filter Only.app"
           FILTER_TEST_UPDATES=1 "$app/Contents/MacOS/FilterOnly" --verify dist/diagnostics
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, Node 24
         if: always() && steps.claim.outputs.won == 'true'

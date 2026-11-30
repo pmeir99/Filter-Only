@@ -4,6 +4,9 @@ extension Workbench {
     /// Exercise the same actions as the gallery, inspector and movie comparison.
     /// All media captured here are bundled test fixtures.
     func verifyGalleryAndProgress(window: NSWindow, directory: URL) async throws {
+        func checkpoint(_ stage: String) throws {
+            try stage.write(to: directory.appendingPathComponent("window-checkpoint.txt"), atomically: true, encoding: .utf8)
+        }
         func check(_ condition: Bool, _ reason: String) throws {
             if !condition { throw FilterError.message(reason) }
         }
@@ -23,6 +26,7 @@ extension Workbench {
             guard let data = rep.representation(using: .png, properties: [:]) else { throw ScanFailure.unsupported }
             try data.write(to: directory.appendingPathComponent(name + ".png"))
         }
+        try checkpoint("opening the gallery")
         let files = try Sample.all().map(\.file)
         samples()
         try check(selected == galleryID && gallery.map(\.id) == files, "The sample command did not immediately open the entire gallery")
@@ -31,9 +35,15 @@ extension Workbench {
         try check(!busy && gallery.allSatisfy { if case .cancelled = $0.status { return true }; return false },
                   "Cancelled gallery kept queued jobs")
 
+        try checkpoint("filtering the gallery")
         samples()
+        var lastCount = -1
         var peak = 0, inspectedSelection: UUID?, galleryVideoAdvanced = false
         try await waitForRun {
+            if galleryFinished != lastCount {
+                lastCount = galleryFinished
+                try checkpoint("gallery \(lastCount) of \(files.count)")
+            }
             var active = 0
             for item in gallery {
                 if case let .filtering(tracker) = item.status {
@@ -60,9 +70,11 @@ extension Workbench {
         }
         selected = galleryID
         try await Task.sleep(nanoseconds: 350_000_000)
+        try checkpoint("capturing the sample gallery")
         try screenshot("sample-gallery")
         guard let motion = gallery.first(where: { $0.id == "motion-60.mp4" })?.result else { throw ScanFailure.unsupported }
         selected = motion.id
+        try checkpoint("comparing full and fast movie progress")
         compareVideo(motion)
         var trackers = [MovieProgress](), partial = Set<Int>(), last = [Int: Double](), captured = false
         try await waitForRun {
@@ -74,6 +86,7 @@ extension Workbench {
             last[pass] = fraction
             if fraction > 0 && fraction < 1 && state.inspected > 0 { partial.insert(pass) }
             if !captured && fraction >= 0.25 && fraction < 0.85 {
+                try checkpoint("capturing movie progress")
                 try screenshot("movie-progress")
                 captured = true
             }
@@ -83,6 +96,7 @@ extension Workbench {
         try check(full.stage == .complete && full.inspected == 24 && full.dropped == 0 &&
                   fast.stage == .complete && fast.inspected == 12 && fast.dropped == 12,
                   "Finished progress counts differ from the actual output")
+        try checkpoint("cancelling an open movie")
         let resultCount = results.count
         run([(motion.input, nil)])
         var cancelledDuringMovie = false
@@ -98,6 +112,7 @@ extension Workbench {
         let missing = Sample(name: "Missing control", file: "missing-control.png", people: false, skin: false,
                              note: "", expectedFrames: nil)
         guard let clear = try Sample.all().first(where: { $0.file == "rocket.bmp" }) else { throw ScanFailure.unsupported }
+        try checkpoint("isolating a missing sample")
         runGallery([missing, clear], warmup: nil)
         try await waitForRun()
         try check(gallery.first?.result?.summary.decision == "Failed" && gallery.first?.result?.preview == nil &&
@@ -105,6 +120,7 @@ extension Workbench {
         let evidence = ["preloadedFilteredThumbnails": files.count, "maxConcurrentSamples": peak,
                         "moviePassesWithIntermediateProgress": partial.count, "fullFrames": full.inspected,
                         "fastFrames": fast.inspected, "fastDropped": fast.dropped]
+        try checkpoint("complete")
         try pretty(evidence).write(to: directory.appendingPathComponent("gallery.json"), atomically: true, encoding: .utf8)
     }
 }
