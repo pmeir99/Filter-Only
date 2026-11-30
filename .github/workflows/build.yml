@@ -90,13 +90,21 @@ jobs:
           bash build.sh
       - name: Exercise the shipping app after relocation
         if: steps.claim.outputs.won == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           ditto -x -k dist/Filter-Only.zip "$RUNNER_TEMP/Relocated Filter"
           app="$RUNNER_TEMP/Relocated Filter/Filter Only.app"
           codesign --verify --deep --strict "$app"
           bash Tests/update_swap.sh "$app/Contents/Helpers/replace"
-          FILTER_TEST_UPDATES=1 "$app/Contents/MacOS/FilterOnly" --verify dist/diagnostics
+          metadata="$RUNNER_TEMP/previous-release.json"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$metadata"; then
+            export FILTER_TEST_RELEASE_METADATA="$metadata"
+          fi
+          unset GH_TOKEN
+          mkdir -p dist/diagnostics
           "$app/Contents/MacOS/FilterOnly" --verify-window "$PWD/dist/diagnostics/window.json"
+          FILTER_TEST_UPDATES=1 "$app/Contents/MacOS/FilterOnly" --verify dist/diagnostics
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, Node 24
         if: always() && steps.claim.outputs.won == 'true'
         with: {name: diagnostics, path: dist/diagnostics, if-no-files-found: ignore}
