@@ -21,7 +21,7 @@ This reference is generated from the build and configuration files.
 | Setting | Shipped value |
 | --- | ---: |
 | `schema` | 1 |
-| `revision` | 4 |
+| `revision` | 5 |
 | `personConfidence` | 0.25 |
 | `skinSeed` | 0.9 |
 | `skinEdge` | 0.55 |
@@ -29,6 +29,10 @@ This reference is generated from the build and configuration files.
 | `unanchoredSkinSeed` | 0.95 |
 | `adultThreshold` | 0.5 |
 | `adultReviewFraction` | 0.5 |
+| `ageBoundaryMarginYears` | 5 |
+| `ageGroupMinimumProbability` | 0.8 |
+| `appearanceMinimumProbability` | 0.9 |
+| `minimumFacePixels` | 32 |
 
 ## Packaged recognition assets
 
