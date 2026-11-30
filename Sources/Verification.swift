@@ -1,0 +1,49 @@
+import CoreImage
+import Foundation
+import ImageIO
+
+/// Exercise the actual skin-only output in the face and flight-suit regions of
+/// NASA's upright and EXIF-rotated portraits. A correct verdict alone cannot
+/// detect an upside-down matte or accidental full-person paint in skin mode.
+func verifyTreatments(_ samples: [Sample], policy: Policy) async throws {
+    func pixels(_ image: CIImage, topRect: CGRect) -> [UInt8] {
+        let e = image.extent
+        let box = CGRect(x:e.minX+topRect.minX*e.width,y:e.minY+(1-topRect.maxY)*e.height,
+                         width:topRect.width*e.width,height:topRect.height*e.height).integral
+        let w = Int(box.width), h = Int(box.height)
+        var values = [UInt8](repeating:0,count:w*h*4)
+        values.withUnsafeMutableBytes { bytes in
+            context.render(image,toBitmap:bytes.baseAddress!,rowBytes:w*4,bounds:box,format:.RGBA8,colorSpace:rgb)
+        }
+        return values
+    }
+    let face = CGRect(x:0.40,y:0.16,width:0.06,height:0.07)
+    let suit = CGRect(x:0.47,y:0.66,width:0.08,height:0.07)
+    for file in ["portrait.jpg","oriented.jpg"] {
+        guard let sample = samples.first(where: { $0.file == file }),
+              let original = CIImage(contentsOf:sample.url,options:[.applyOrientationProperty:true]) else { throw ScanFailure.unsupported }
+        let originalFace = pixels(original,topRect:face)
+        for style in (file == "portrait.jpg" ? Style.allCases : [.solid]) {
+            var settings = Settings(); settings.target = .skin; settings.style = style; settings.color = "ff00ff"; settings.strength = 1; settings.pixelSize = 1
+            let result = try await pipeline(sample.url,settings:settings,policy:policy)
+            guard let url = result.output, let output = CIImage(contentsOf:url), result.summary.decision == "Masked" else { throw FilterError.message("No treatment output: "+file) }
+            let after = pixels(output,topRect:face)
+            let indices = stride(from:0,to:after.count,by:4)
+            let changed = indices.filter { i in (0..<3).contains { c in abs(Int(originalFace[i+c])-Int(after[i+c])) > 5 } }.count
+            guard changed > after.count/4/3 else { throw FilterError.message("Face pixels did not receive "+style.rawValue+" in "+file) }
+            if style == .solid {
+                let suitPixels = pixels(output,topRect:suit)
+                func painted(_ d: [UInt8]) -> Int { stride(from:0,to:d.count,by:4).filter { i in d[i]>245 && d[i+1]<10 && d[i+2]>245 }.count }
+                guard painted(after) > after.count/4/2, painted(suitPixels) < suitPixels.count/4/20 else {
+                    throw FilterError.message("Skin mask misplaced on face or clothing in "+file)
+                }
+            }
+        }
+    }
+    // Check that remote configuration cannot change the accepted schema or
+    // smuggle invalid threshold values into the next scan.
+    var bad = try JSONSerialization.jsonObject(with:JSONEncoder().encode(policy)) as! [String:Any]
+    bad["skinSeed"] = -4
+    let invalid = try JSONSerialization.data(withJSONObject:bad)
+    guard (try? Policy.parse(invalid)) == nil else { throw FilterError.message("Invalid tuning accepted.") }
+}

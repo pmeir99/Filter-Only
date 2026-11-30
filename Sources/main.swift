@@ -77,6 +77,7 @@ func verifyBundle(_ output: URL) async throws {
     try pretty(comparisons).write(to:output.appendingPathComponent("benchmark.json"),atomically:true,encoding:.utf8)
     try FileManager.default.removeItem(at:invalid)
     if !faults.isEmpty { throw FilterError.message(faults.joined(separator:"\n")) }
+    try await verifyTreatments(all,policy:policy)
 }
 let args = CommandLine.arguments
 if args.count == 3 && args[1] == "--verify" {

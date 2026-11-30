@@ -95,6 +95,10 @@ import UniformTypeIdentifiers
             } catch { message = error.localizedDescription }
         }
     }
+    func rescan(_ result: ResultFile) {
+        let sample = result.summary.expected == nil ? nil : (try? Sample.all())?.first { $0.file == result.summary.file }
+        run([(result.input,sample?.expected(settings.target))])
+    }
     func checkConfig(quiet: Bool = false) {
         Task { do { let status = try await Policy.refresh(); if !quiet { message = status } }
                catch { if !quiet { message = error.localizedDescription } } }
@@ -193,6 +197,7 @@ struct Studio: View {
 
 struct Inspector: View {
     let result: ResultFile; @ObservedObject var model: Workbench
+    @State private var showTrace = false
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:15) {
@@ -213,10 +218,13 @@ struct Inspector: View {
                 if !result.summary.stages.isEmpty { DisclosureGroup("File stages") {
                     ForEach(result.summary.stages.indices,id:\.self) { i in LabeledContent(result.summary.stages[i].stage,value:elapsed(result.summary.stages[i].ms)).font(.caption) }
                 } }
+                Button("Inspect frame trace…") { showTrace = true }.disabled(result.summary.frames == 0)
+                Button("Run again with current settings") { model.rescan(result) }.disabled(model.busy)
                 Button("Save filtered copy…") { model.export(result,report:false) }.disabled(result.output == nil)
                 Button("Export full JSON report…") { model.export(result,report:true) }
             }.padding(16).frame(maxWidth:.infinity,alignment:.leading)
         }.background(Color(nsColor:.controlBackgroundColor))
+            .sheet(isPresented:$showTrace) { TraceView(result:result) }
     }
 }
 struct Preferences: View {
@@ -270,5 +278,35 @@ struct Comparison: View {
                 if p.runModal() == .OK, let u = p.url { do { try pretty(model.bench).write(to:u,atomically:true,encoding:.utf8) } catch { model.message = error.localizedDescription } }
             } }; Spacer(); Button("Done") { dismiss() } }
         }.padding(24).frame(minWidth:650)
+    }
+}
+
+struct TraceView: View {
+    let result: ResultFile
+    @Environment(\.dismiss) private var dismiss
+    @State private var index = 1
+    @State private var details = ""
+    var body: some View {
+        VStack(alignment:.leading,spacing:12) {
+            HStack {
+                Text("Frame trace").font(.title2.bold()); Spacer()
+                Stepper("Frame \(index) of \(result.summary.frames)",value:$index,in:1...max(1,result.summary.frames))
+            }
+            ScrollView([.vertical,.horizontal]) {
+                Text(details).font(.system(.caption,design:.monospaced)).textSelection(.enabled)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+            HStack { Button("Export full report…") {
+                let p = NSSavePanel(); p.nameFieldStringValue = result.summary.file + "-report.json"
+                if p.runModal() == .OK, let u = p.url { do { try result.exportReport(to:u) } catch { details = error.localizedDescription } }
+            }; Spacer(); Button("Done") { dismiss() } }
+        }.padding(20).frame(width:650,height:510)
+        .task(id:index) {
+            let i = index
+            let content = await Task.detached(priority:.userInitiated) { () -> String in
+                do { return pretty(try result.frame(at:i)) } catch { return error.localizedDescription }
+            }.value
+            if !Task.isCancelled { details = content }
+        }
     }
 }

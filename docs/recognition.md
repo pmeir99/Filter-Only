@@ -18,7 +18,7 @@ The original proxy benchmark compared 128 labeled images and 49 empty-merchandis
 
 ## Validation and limits
 
-The build compares native skin probabilities to reference outputs from Google's original FP32 TFLite model on five source photographs. It tests the actual packaged app after extraction, checks byte preservation, positive and negative controls, later-frame detection, movie audio and duration, and unsupported input handling. A small sample suite can catch regressions. Its image-level hit count does not measure complete pixel coverage or generalize to unseen subjects.
+The build compares native skin probabilities to reference outputs from Google's original FP32 TFLite model on five source photographs. It tests the actual packaged app after extraction, checks byte preservation, positive and negative controls, later-frame detection, movie audio and duration, and unsupported input handling. Face and flight-suit patches on upright and rotated portraits exercise the actual solid, blur and pixelated outputs. The installer swap and failed-launch rollback run against disposable app copies. A small sample suite can catch regressions. Its image-level hit count does not measure complete pixel coverage or generalize to unseen subjects.
 
 The highest working raster limit is 80 megapixels per frame. Static SVGs are rasterized at their native size up to a 4096 px long edge. Animation and video processing scales with frame count. Masked movies are SDR H.264 with audio preserved where compatible. Unsupported codecs and complex PDFs/SVGs return an explicit failure. Clear files retain their original bytes. Work files and per-frame reports are session-local and are removed on orderly quit. Manually exported reports contain filenames, decisions and geometry.
 

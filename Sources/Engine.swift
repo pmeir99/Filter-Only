@@ -9,6 +9,21 @@ struct ResultFile: Identifiable {
     let output, preview: URL?
     let log: URL
     let firstFrame: FrameRecord?
+    var input: URL { log.deletingLastPathComponent().appendingPathComponent("original").appendingPathComponent(summary.file) }
+    func frame(at index: Int) throws -> FrameRecord {
+        guard index > 0, index <= summary.frames else { throw FilterError.message("Choose an inspected frame.") }
+        let reader = try FileHandle(forReadingFrom: log); defer { try? reader.close() }
+        var pending = Data(), line = 0
+        while let chunk = try reader.read(upToCount:65536), !chunk.isEmpty {
+            pending.append(chunk)
+            while let nl = pending.firstIndex(of:10) {
+                line += 1
+                if line == index { return try JSONDecoder().decode(FrameRecord.self,from:pending[..<nl]) }
+                pending.removeSubrange(...nl)
+            }
+        }
+        throw FilterError.message("Frame record is missing.")
+    }
     func exportReport(to url: URL) throws {
         // Stream the frame log so a long movie need never be held in RAM.
         let staging = url.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
@@ -143,7 +158,9 @@ func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? 
     let job = try Job(file: url, settings: settings, policy: policy, expected: expected)
     do {
         try Task.checkCancellation()
-        let input = job.folder.appendingPathComponent("source").appendingPathExtension(url.pathExtension)
+        let originals = job.folder.appendingPathComponent("original")
+        try FileManager.default.createDirectory(at:originals,withIntermediateDirectories:false)
+        let input = originals.appendingPathComponent(url.lastPathComponent)
         try job.time("Snapshot input") { try FileManager.default.copyItem(at: url, to: input) }
         let mediaType = UTType(filenameExtension: url.pathExtension)
         let out: URL
