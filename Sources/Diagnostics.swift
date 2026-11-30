@@ -19,6 +19,7 @@ struct FrameRecord: Codable {
     let ms: Double
     let stages, models: [Measurement]
     let findings: [Finding]
+    var expected: String? = nil
 }
 
 final class ScanTimings {
@@ -56,6 +57,8 @@ struct Summary: Codable {
     var stages = [Measurement](), models = [String: Double]()
     var totalMS = 0.0
     var expected: String?
+    var expectedFrames: [String]?
+    var mismatchedFrames: [Int]?
 }
 private func machineModel() -> String {
     var size = 0

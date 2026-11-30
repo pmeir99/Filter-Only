@@ -139,8 +139,8 @@ import UniformTypeIdentifiers
             catch { message = error.localizedDescription }
         }
     }
-    func install() {
-        guard let candidate = release else { return }; release = nil; updating = true
+    func install(_ candidate: GitRelease) {
+        release = nil; updating = true
         Task { defer { updating = false }; do { try await Updates.install(candidate) } catch { message = error.localizedDescription } }
     }
 }
@@ -218,9 +218,9 @@ struct Studio: View {
         .sheet(isPresented:$showSettings) { Preferences(model:model) }
         .sheet(isPresented:$showBench) { Comparison(model:model) }
         .alert("Filter Only",isPresented:Binding(get:{model.message != nil},set:{if !$0 { model.message = nil }})) { Button("OK") {} } message:{Text(model.message ?? "")}
-        .alert("Install \(model.release?.tag_name ?? "")?",isPresented:Binding(get:{model.release != nil},set:{if !$0 { model.release = nil }})) {
-            Button("Download and restart") { model.install() }; Button("Cancel",role:.cancel) {}
-        } message:{ Text("The verified GitHub build will replace this copy and reopen Filter Only.") }
+        .alert("Install \(model.release?.tag_name ?? "")?",isPresented:Binding(get:{model.release != nil},set:{if !$0 { model.release = nil }}),presenting:model.release) { candidate in
+            Button("Download and restart") { model.install(candidate) }; Button("Cancel",role:.cancel) {}
+        } message:{ _ in Text("The verified GitHub build will replace this copy and reopen Filter Only.") }
     }
 }
 
@@ -233,6 +233,9 @@ struct Inspector: View {
                 Text(result.summary.decision).font(.title2.bold()).foregroundStyle(result.summary.decision == "Failed" ? Color.orange : Color.primary)
                 Text(result.summary.reason).font(.callout).textSelection(.enabled)
                 if let expected = result.summary.expected { Text("Expected \(expected) · " + (expected == result.summary.decision ? "Match" : "Mismatch")).font(.callout.bold()) }
+                if let misses = result.summary.mismatchedFrames, let labels = result.summary.expectedFrames {
+                    Text("Frame labels: \(labels.count-misses.count)/\(labels.count) matched").font(.caption)
+                }
                 Divider()
                 LabeledContent("Total",value:elapsed(result.summary.totalMS)).font(.headline)
                 LabeledContent("Format",value:result.summary.inputType)

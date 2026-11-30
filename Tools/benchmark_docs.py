@@ -12,10 +12,13 @@ rows = json.loads((directory/'benchmark.json').read_text())
 if not samples or not rows:
     raise ValueError('Missing release measurements')
 misses = [s for s in samples if s['decision'] != s['expected']]
+frames = [v for v in samples if v.get('expectedFrames')]
+count = sum(len(v['expectedFrames']) for v in frames)
+passed = count-sum(len(v.get('mismatchedFrames') or []) for v in frames)
 base = 'https://github.com/pmeir99/Filter-Only/releases'
 lines = ['# Verified release measurements', '', f"[{tag}]({base}/tag/{tag}) ran on **{samples[0]['hardware']}** with {samples[0]['os']}.",
          '',f"**{len(samples)-len(misses)} of {len(samples)} gallery files** matched their expected decision under the default settings.",
-         '', '## Repeated still-image pass', '', '| People profile with skin detection | Matches | Misses | False masks | Failures | Median | p95 |',
+         f'The multi-frame controls matched **{passed}/{count}** expected frame or page decisions.' if count else '', '', '## Repeated still-image pass', '', '| People profile with skin detection | Matches | Misses | False masks | Failures | Median | p95 |',
          '| --- | ---: | ---: | ---: | ---: | ---: | ---: |']
 for r in rows:
     if r['pass'] == 'Repeat':

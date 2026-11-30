@@ -16,13 +16,15 @@ struct Policy: Codable, Equatable {
     let schema, revision: Int
     let personConfidence, skinSeed, skinEdge: Double
     let minimumSkinPixels: Int
+    let unanchoredSkinSeed: Double?
+    var standaloneSeed: Double { max(skinSeed,unanchoredSkinSeed ?? 0.95) }
 
     static func parse(_ data: Data) throws -> Policy {
         guard data.count <= 8192 else { throw FilterError.message("The filter configuration is too large.") }
         let p = try JSONDecoder().decode(Self.self, from: data)
         guard p.schema == 1, p.revision > 0, (0.05...0.95).contains(p.personConfidence),
               (0.5...0.99).contains(p.skinSeed), (0.2...p.skinSeed).contains(p.skinEdge),
-              (1...1024).contains(p.minimumSkinPixels) else {
+              (1...1024).contains(p.minimumSkinPixels), (0.5...0.999).contains(p.unanchoredSkinSeed ?? 0.95) else {
             throw FilterError.message("This configuration has unsupported values or requires a newer app.")
         }
         return p
@@ -48,10 +50,17 @@ struct Policy: Codable, Equatable {
             data.append(byte)
         }
         let fresh = try parse(data)
-        let current = try current()
+        return try await PolicyCache.shared.apply(fresh,data:data)
+    }
+}
+
+private actor PolicyCache {
+    static let shared = PolicyCache()
+    func apply(_ fresh: Policy, data: Data) throws -> String {
+        let current = try Policy.current()
         guard fresh.revision > current.revision else { return "Configuration r\(current.revision) is current." }
-        try FileManager.default.createDirectory(at: localURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: localURL, options: .atomic)
+        try FileManager.default.createDirectory(at: Policy.localURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: Policy.localURL, options: .atomic)
         return "Configuration r\(fresh.revision) is ready for the next scan."
     }
 }

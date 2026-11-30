@@ -89,4 +89,11 @@ add("QOI portrait","portrait.qoi",True,True,"Quite OK Image decoded by the bundl
 subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-y","-loglevel","error","-i",str(movie),"-c:v","libvpx-vp9",
                 "-c:a","libopus",str(out/"mixed.webm")],check=True)
 add("WebM with audio","mixed.webm",True,True,"VP9 video and Opus audio, with a person only in the middle frame.")
+for case in cases:
+    if case["file"] in {"sequence.gif","sequence.apng","sequence.tiff","with-audio.mp4","mixed.webm"}:
+        case["expectedFrames"] = ["Clear","Masked","Clear"]
+    elif case["file"] == "pages.pdf":
+        case["expectedFrames"] = ["Clear","Masked"]
+    elif case["file"] == "icon.ico":
+        case["expectedFrames"] = ["Clear"] * 4
 (out/"index.json").write_text(json.dumps(cases,indent=2)+"\n")

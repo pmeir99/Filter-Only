@@ -21,11 +21,12 @@ This reference is generated from the build and configuration files.
 | Setting | Shipped value |
 | --- | ---: |
 | `schema` | 1 |
-| `revision` | 1 |
+| `revision` | 2 |
 | `personConfidence` | 0.25 |
 | `skinSeed` | 0.9 |
 | `skinEdge` | 0.55 |
 | `minimumSkinPixels` | 16 |
+| `unanchoredSkinSeed` | 0.95 |
 
 ## Packaged recognition assets
 

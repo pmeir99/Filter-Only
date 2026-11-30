@@ -3,6 +3,7 @@ struct Sample: Codable {
     let name, file: String
     let people, skin: Bool
     let note: String
+    let expectedFrames: [String]?
     var url: URL { Bundle.main.resourceURL!.appendingPathComponent("Samples/" + file) }
     func expected(_ target: Target) -> String {
         let hit = target == .both ? people || skin : (target == .people ? people : skin)

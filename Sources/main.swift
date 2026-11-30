@@ -44,6 +44,9 @@ func verifyBundle(_ output: URL) async throws {
         reports.append(r.summary)
         try r.exportReport(to:output.appendingPathComponent(s.file+".json"))
         print(s.file,r.summary.decision,r.summary.totalMS,r.summary.reason)
+        if let labels = s.expectedFrames, labels.count != r.summary.frames || r.summary.mismatchedFrames != [] {
+            faults.append("Frame-level mismatch: " + s.file + " " + String(describing:r.summary.mismatchedFrames))
+        }
         if r.summary.decision == "Failed" { faults.append(s.file + ": " + r.summary.reason) }
         if ["portrait.jpg","palm.png","thumbnail.png","icon.ico","styled.svgz","alpha.png","rocket.bmp","embedded.svg","sequence.gif","sequence.apng","sequence.tiff","pages.pdf","with-audio.mp4","mixed.webm"].contains(s.file),
            r.summary.expected != r.summary.decision { faults.append("Unexpected decision for " + s.file) }

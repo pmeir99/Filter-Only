@@ -44,12 +44,13 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
     // Low-detail texture occasionally resembles skin at one resolution. Use
     // anatomical evidence before accepting such a proposal, and rescue small
     // faces that the modern instance model misses after upscaling.
-    if edge <= 128 && people == nil && (settings.target != .skin || skinMatte != nil) {
+    var support = (people?.mattes.flatMap(\.regions) ?? []) + (people?.faces ?? [])
+    if edge <= 128 && people == nil && (settings.profile != .reference || settings.target == .skin)
+        && (settings.target != .skin || skinMatte != nil) {
         trace.next("small image confirmation")
         let raster = try recognitionRaster(image)
         var anchors = try nativePeople(raster,paddedRetry:true)
         if anchors.isEmpty { anchors = try FaceBoxes.detect(image) }
-        var support = [CGRect]()
         if settings.profile != .reference || settings.target == .skin {
             if !anchors.isEmpty {
                 let matte = try selectPeople(SemanticPeople.mask(image),anchors:anchors)
@@ -62,29 +63,42 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
                 }
             }
         }
-        if let candidate = skinMatte {
-            if support.isEmpty { support = try hands(raster).map(\.box) }
-            let retained = candidate.regions.filter { r in
-                support.contains { anchor in
-                    let overlap = anchor.intersection(r)
-                    return !overlap.isNull && overlap.width*overlap.height >= 0.15 * min(anchor.width*anchor.height,r.width*r.height)
-                }
-            }
-            // Constrain the silhouette as well as the rectangle metadata when
-            // only some disconnected skin components have anatomical support.
-            if retained.isEmpty { skinMatte = nil }
-            else if retained.count < candidate.regions.count, let raw = candidate.image {
-                let e = raw.extent
-                var gate = CIImage(color:.black).cropped(to:e)
-                for box in retained {
-                    let pixels = CGRect(x:box.minX*e.width,y:box.minY*e.height,width:box.width*e.width,height:box.height*e.height)
-                    gate = CIImage(color:.white).cropped(to:pixels).composited(over:gate)
-                }
-                let masked = raw.applyingFilter("CIMinimumCompositing",parameters:[kCIInputBackgroundImageKey:gate])
-                skinMatte = SelectedMatte(image:masked,regions:retained)
+        reasons.append("Small-image confirmation: \(anchors.count) body/face anchors, \(support.count) supporting regions")
+    }
+    if let candidate = skinMatte {
+        func supported(_ box: CGRect) -> Bool {
+            support.contains { anchor in
+                let overlap = anchor.intersection(box)
+                return !overlap.isNull && overlap.width*overlap.height >= 0.15 * min(anchor.width*anchor.height,box.width*box.height)
             }
         }
-        reasons.append("Small-image confirmation: \(anchors.count) body/face anchors, \(support.count) supporting regions")
+        let proposals = Array(zip(candidate.regions,skinPass.trace.findings))
+        func accepted(_ entry: (CGRect,Finding)) -> Bool {
+            supported(entry.0) || (edge > 128 && (entry.1.score ?? 0) >= policy.standaloneSeed)
+        }
+        if proposals.contains(where:{ !accepted($0) }) {
+            trace.next("anatomical skin confirmation")
+            let raster = try recognitionRaster(image)
+            support += try hands(raster).map(\.box)
+            if proposals.contains(where:{ !accepted($0) }) {
+                support += try nativePeople(raster,paddedRetry:false).filter(\.isFace).map(\.box)
+            }
+        }
+        let retained = proposals.filter(accepted).map { $0.0 }
+        if retained.isEmpty { skinMatte = nil }
+        else if retained.count < candidate.regions.count, let raw = candidate.image {
+            let e = raw.extent
+            var gate = CIImage(color:.black).cropped(to:e)
+            for box in retained {
+                let pixels = CGRect(x:box.minX*e.width,y:box.minY*e.height,width:box.width*e.width,height:box.height*e.height)
+                gate = CIImage(color:.white).cropped(to:pixels).composited(over:gate)
+            }
+            let masked = raw.applyingFilter("CIMinimumCompositing",parameters:[kCIInputBackgroundImageKey:gate])
+            skinMatte = SelectedMatte(image:masked,regions:retained)
+        }
+        if retained.count < candidate.regions.count {
+            reasons.append("\(candidate.regions.count-retained.count) skin proposals lacked corresponding anatomy or standalone confidence \(policy.standaloneSeed)")
+        }
     }
     if settings.target != .people {
         trace.findings += skinPass.trace.findings

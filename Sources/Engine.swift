@@ -62,6 +62,9 @@ final class Job {
         let log = folder.appendingPathComponent("frames.jsonl")
         try Data().write(to: log); records = try FileHandle(forWritingTo: log)
         summary = Summary(file: file.lastPathComponent, settings: settings, policy: policy, expected: expected)
+        if expected != nil, let labels = (try? Sample.all())?.first(where:{ $0.file == file.lastPathComponent })?.expectedFrames {
+            summary.expectedFrames = labels; summary.mismatchedFrames = []
+        }
     }
     func time<T>(_ stage: String, _ work: () throws -> T) rethrows -> T {
         let t = clockMS()
@@ -73,7 +76,12 @@ final class Job {
         }
         return try work()
     }
-    func record(_ f: FrameRecord) throws {
+    func record(_ frame: FrameRecord) throws {
+        var f = frame
+        if let labels = summary.expectedFrames, labels.indices.contains(f.index-1) {
+            f.expected = labels[f.index-1]
+            if f.decision != f.expected { summary.mismatchedFrames?.append(f.index) }
+        }
         var data = try JSONEncoder().encode(f); data.append(10); try records.write(contentsOf: data)
         summary.frames += 1
         if f.decision == "Masked" { summary.maskedFrames += 1 }
