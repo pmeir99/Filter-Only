@@ -1,5 +1,6 @@
 """Make the offline sample gallery from pinned photos and known clear controls."""
 import base64
+import gzip
 from io import BytesIO
 import json
 from pathlib import Path
@@ -52,6 +53,9 @@ add("Rotated JPEG","oriented.jpg",True,True,"EXIF orientation 6; compare against
 svg = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="220"><rect x="10" y="10" width="300" height="200" rx="20" fill="#cc986e"/><circle cx="160" cy="110" r="58" fill="#9f6a49"/></svg>'
 (out/"vector.svg").write_text(svg)
 add("Warm-colored vector","vector.svg",False,False,"Skin-colored shapes test false positives.")
+styled = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="220"><style>.tile{fill:#15746f}</style><rect class="tile" width="300" height="200" rx="18"/></svg>'
+(out/"styled.svgz").write_bytes(gzip.compress(styled.encode(),mtime=0))
+add("Compressed vector with CSS","styled.svgz",False,False,"A static CSS class inside a gzip-compressed SVG.")
 data = BytesIO(); portrait.resize((300,300)).save(data,"JPEG",quality=88)
 encoded = base64.b64encode(data.getvalue()).decode()
 (out/"embedded.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="320" height="320"><image x="10" y="10" width="300" height="300" xlink:href="data:image/jpeg;base64,{encoded}"/></svg>')

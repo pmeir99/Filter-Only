@@ -45,7 +45,7 @@ func verifyBundle(_ output: URL) async throws {
         try r.exportReport(to:output.appendingPathComponent(s.file+".json"))
         print(s.file,r.summary.decision,r.summary.totalMS,r.summary.reason)
         if r.summary.decision == "Failed" { faults.append(s.file + ": " + r.summary.reason) }
-        if ["portrait.jpg","palm.png","thumbnail.png","icon.ico","alpha.png","rocket.bmp","embedded.svg","sequence.gif","sequence.apng","sequence.tiff","pages.pdf","with-audio.mp4","mixed.webm"].contains(s.file),
+        if ["portrait.jpg","palm.png","thumbnail.png","icon.ico","styled.svgz","alpha.png","rocket.bmp","embedded.svg","sequence.gif","sequence.apng","sequence.tiff","pages.pdf","with-audio.mp4","mixed.webm"].contains(s.file),
            r.summary.expected != r.summary.decision { faults.append("Unexpected decision for " + s.file) }
         if r.summary.decision == "Clear", let dest = r.output,
            try Data(contentsOf:dest) != Data(contentsOf:s.url) { faults.append("Clear bytes changed: " + s.file) }

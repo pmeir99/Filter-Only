@@ -13,7 +13,7 @@ Filter Only is a native macOS workbench for filtering photos, animations, docume
 
 ## Sample tests and benchmarks
 
-**Sample tests → Run all samples** includes NASA portraits, a hand close-up, multiple people, a thumbnail, an EXIF-rotated photo, warm-colored merchandise, transparency, SVG artwork, a photo embedded in SVG, multi-frame files, a two-page PDF and MP4 and WebM movies with audio. The built-in gallery works offline. Each result shows the expected decision, actual decision and any mismatch.
+**Sample tests → Run all samples** includes NASA portraits, a hand close-up, multiple people, a thumbnail, an EXIF-rotated photo, warm-colored merchandise, transparency, SVG and compressed SVGZ artwork, a photo embedded in SVG, multi-frame files, a two-page PDF and MP4 and WebM movies with audio. The built-in gallery works offline. Each result shows the expected decision, actual decision and any mismatch.
 
 **Compare filters on samples** runs the same eight still images twice per profile. It reports median and p95 end-to-end times, misses, false masks and processing failures. The second pass reuses loaded models. A first pass in an existing session can already be warm. Every test performs real inference. For cold-start comparisons, launch a fresh app. After the comparison, the **Use** button selects the profile with the most correct decisions, then the fewest misses, then the lowest repeat-pass median on your Mac. Each release publishes the same measurements from its build Mac. [Latest verified measurements](docs/benchmarks.md) [Recognition and benchmark methodology](docs/recognition.md)
 

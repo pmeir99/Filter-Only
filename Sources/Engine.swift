@@ -160,8 +160,8 @@ func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? 
             out = try await movie(input, job: job)
         } else if mediaType?.conforms(to: .audio) == true {
             throw FilterError.message("This audio file has no supported visual track. Open its artwork as an image.")
-        } else if url.pathExtension.lowercased() == "svg" {
-            job.summary.inputType = "SVG"
+        } else if ["svg","svgz"].contains(ext) {
+            job.summary.inputType = ext.uppercased()
             let rendered = try job.time("Rasterize SVG") { try renderSVG(input, folder: job.folder) }
             out = try rasters(rendered, job: job, original: input)
         } else if mediaType == .pdf || (try? prefix(input, length: 5)) == Data("%PDF-".utf8) {
