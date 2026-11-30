@@ -76,6 +76,24 @@ private func verifyAttributeCache() throws {
     try checkDetails(lookup() == "1" && calls == 2, "Repeated crops lost their original estimates")
 }
 
+private func verifyAttributeBoundaries(_ policy: Policy) throws {
+    // Age-group and appearance confidence are independent. A near-boundary or
+    // weak estimate for either field must not discard the other field.
+    let borderlineOffset = min(1, policy.attributeAgeMargin / 2)
+    let clearlyYoung = 17 - policy.attributeAgeMargin
+    for (age, under18, female, ageBand, appearance) in [
+        (18 - borderlineOffset, 0.99, 0.99, "Unknown", "Female"),
+        (18 + borderlineOffset, 0.01, 0.01, "Unknown", "Male"),
+        (clearlyYoung, policy.attributeAgeConfidence - 0.01, 0.01, "Unknown", "Male"),
+        (35.0, 0.01, 0.52, "Adult", "Unknown"),
+        (clearlyYoung, 0.99, 0.52, "Child", "Unknown")
+    ] {
+        let labels = try faceAttributeLabels(age: age, under18: under18, female: female, male: 1 - female, policy: policy)
+        try checkDetails(labels.ageBand == ageBand && labels.appearance == appearance,
+                         "Confidence or age boundary changed the independent labels")
+    }
+}
+
 private func sameTreatment(_ first: ResultFile, _ second: ResultFile) throws {
     guard let a = first.output, let b = second.output,
           let imageA = CIImage(contentsOf: a), let imageB = CIImage(contentsOf: b),
@@ -90,6 +108,7 @@ private func sameTreatment(_ first: ResultFile, _ second: ResultFile) throws {
 
 func verifyPersonDetails(_ samples: [Sample], policy: Policy, fixtures: URL, report: URL) async throws {
     try verifyFaceAssignments()
+    try verifyAttributeBoundaries(policy)
     try verifyAttributeCache()
     func sample(_ file: String) throws -> URL {
         guard let found = samples.first(where: { $0.file == file }) else { throw FilterError.message("Missing " + file) }

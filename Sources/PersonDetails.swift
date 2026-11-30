@@ -138,7 +138,7 @@ func describePeople(_ image: CGImage, people: ConfirmedPeople?, skinOnly: Bool, 
     // Reference recognition can localize the same face with both Vision and
     // YuNet. Its explicit face masks and skin-only face detections can also be
     // valid reports when a body rectangle was unavailable.
-    let detected = uniqueBoxes((faces ?? []) + faceOnlyRegions)
+    let detected = uniqueBoxes((faces ?? []) + faceOnlyRegions + (trace.referenceStandaloneFaces ?? []))
     let standalone = skinOnly ? detected : uniqueBoxes(faceOnlyRegions + (trace.referenceStandaloneFaces ?? []))
     for face in standalone where !bodies.contains(where: { containsFace($0, face) }) {
         bodies.append(face)

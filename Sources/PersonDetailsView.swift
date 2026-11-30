@@ -33,7 +33,7 @@ struct PersonDetailsPanel: View {
                 Text("Skipped on this fully blocked frame.").foregroundStyle(.secondary)
             } else if let people = frame.personDetails {
                 if people.isEmpty {
-                    Text("No people detected.").foregroundStyle(.secondary)
+                    Text(frame.personDetailsError ?? "No people detected.").foregroundStyle(.secondary)
                 } else {
                     ForEach(people, id: \.index) { person in
                         VStack(alignment: .leading, spacing: 3) {

@@ -92,8 +92,9 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
             if let checkedFaces { support += checkedFaces.map(\.box) }
             if proposals.contains(where: { !accepted($0) }) { support += try hands(raster).map(\.box) }
             if checkedFaces == nil && proposals.contains(where: { !accepted($0) }) {
-                checkedFaces = try nativeFaces(raster)
-                support += (checkedFaces ?? []).map(\.box)
+                let faceAnchors = try nativeFaces(raster)
+                checkedFaces = faceAnchors
+                support += faceAnchors.map(\.box)
             }
         }
         let retained = proposals.indices.filter { accepted(proposals[$0]) }
