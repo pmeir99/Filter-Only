@@ -22,7 +22,7 @@ actor AnimationReader {
             throw FilterError.message("Unable to open the completed filtered animation.")
         }
         let props = CGImageSourceCopyProperties(src, nil) as? [String: Any] ?? [:]
-        return AnimationReader(src, count: result.summary.frames, passes: animationPasses(at: output, global: props), edge: edge)
+        return AnimationReader(src, count: result.summary.frames, passes: animationPasses(props), edge: edge)
     }
 
     private init(_ src: CGImageSource, count: Int, passes: Int, edge: Int) {

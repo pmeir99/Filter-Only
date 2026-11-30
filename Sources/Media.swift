@@ -13,13 +13,11 @@ func animationTiming(_ props: [String: Any]) -> [String: Any]? {
     }
     return nil
 }
-// GIF's positive Netscape count is the number of repeats after its first
-// play. APNG and WebP store total plays. Zero means repeat indefinitely.
-func animationPasses(at url: URL, global: [String: Any]) -> Int {
-    if let encoded = encodedAnimationPasses(at: url) { return encoded }
-    guard let count = animationTiming(global)?["LoopCount"] as? Int else { return 1 }
-    guard count > 0 else { return count == 0 ? 0 : 1 }
-    return global["{GIF}"] != nil ? min(65535, count) + 1 : count
+// Image I/O on supported macOS versions reports total plays for GIF, APNG
+// and WebP. It already includes the GIF's initial play for finite loops.
+func animationPasses(_ global: [String: Any]) -> Int {
+    guard let count = animationTiming(global)?["LoopCount"] as? Int, count >= 0 else { return 1 }
+    return count
 }
 
 func animationFrameDelay(_ props: [String: Any]) -> Double {
@@ -83,7 +81,7 @@ func rasters(_ url: URL, job: Job, original: URL) throws -> URL {
                 }
                 destination = writer
                 if animated {
-                    let loops = animationPasses(at: url, global: global)
+                    let loops = animationPasses(global)
                     CGImageDestinationSetProperties(writer, [kCGImagePropertyPNGDictionary:[kCGImagePropertyAPNGLoopCount:loops]] as CFDictionary)
                 }
                 try job.time("Render and encode") { for prior in 0..<index { try append(prior,nil) } }
