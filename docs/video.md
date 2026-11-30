@@ -1,0 +1,49 @@
+# Video Filters (Beta)
+
+## Following a movie from import to export
+
+| Stage | What happens | Why |
+| --- | --- | --- |
+| Admission | A job snapshots the local file and settings. AVFoundation opens a single video track. For WebM and the other extra containers, the bundled, network-disabled FFmpeg writes an intermediate ProRes/PCM MOV using the demuxer's time base. | Source timing and audio offsets matter when choosing pictures. The same recognition path handles both kinds of input. |
+| Rate decision | Full rate uses the source presentation timeline. In fast mode a nominal rate above 30 activates the cap. Otherwise a presentation-order sample cursor checks timestamps for a faster burst. A format without cursor support uses a cancellable reader for the timing pass. The probe tolerates 1 ms of clock rounding and accumulates sustained excess. | A variable-rate movie can average below 30 fps and still contain a fast section. Millisecond timestamps can make ordinary 30 fps alternate between 33 and 34 ms. |
+| Frame selection | The first displayed picture anchors a 30 Hz grid. For each source picture, look ahead one timestamp and select it only if a grid tick falls within its display interval. Write it at the first such tick using rational Core Media time. A picture spanning several ticks is held once. The track end closes the last interval. | Frame number modulo two would give the wrong cadence for 50 or 59.94 fps. Holding sparse pictures avoids extra inference and duplicate frames. An appearance entirely between ticks disappears from the fast copy. |
+| Detection | Every retained picture is oriented, scaled to the existing analysis size and processed with the chosen people/skin settings. YOLO takes a letterboxed 640 px input and the skin model takes 256 px. Core Video pools reuse those input buffers across predictions. The full-resolution source stays available for painting. | Frame selection precedes analysis raster creation and inference. Reusing input storage keeps the existing color conversion, letterbox geometry and thresholds. The decoder still reads source frames needed by the codec. |
+| Output | A capped run opens the H.264 writer on its first picture, even when all retained pictures are clear. An uncapped run opens it on the first mask and replays any inspected clear prefix from the snapshot. Compatible audio tracks are inserted at their original times. Decode, detection, encode or mux failure withholds the output. | A clear high-rate original could contain a discarded picture. Returning the original would bypass the selection. A clear, uncapped file can keep its original bytes and container. |
+
+The cap reduces visual samples and keeps playback speed. A constant 60 fps source ordinarily needs half as many frame decisions and a 120 fps source one quarter. End-to-end speed also includes decoding, model execution, masks, encoding and audio. Re-encoding a clear source can cost more than preserving it. Masked and rate-converted movies use SDR H.264. HDR, alpha, captions, chapters and alternate video tracks are outside this export path. [Movie implementation](../Sources/Video.swift) · [Codec fallback](../Sources/ExtraMedia.swift) · [Apple asset writer sessions](https://developer.apple.com/documentation/avfoundation/avassetwriter/endsession%28atsourcetime%3A%29)
+
+## Reading a run
+
+Choose **Compare full rate and fast** on an imported movie. Both runs use the same input, mask settings and policy. The sidebar identifies each mode. In the inspector, expand **Model timings** or **File stages**, or export the full JSON. For a speed study, warm the models first and repeat in both orders on the target Mac.
+
+| JSON field | Interpretation |
+| --- | --- |
+| `summary.settings.fastVideoFiltration`, `summary.video.limitedTo30FPS` | What the user requested and whether the file needed conversion. |
+| `video.nominalFPS`, `video.durationSeconds` | The track's reported rate when available and the length of its visual track. Audio may extend farther. |
+| `video.sourceFrames`, `video.droppedFrames`, `summary.frames`, `summary.maskedFrames` | Decoded source pictures in the main pass, pictures omitted before analysis, pictures inspected, and pictures painted. In a successful video scan, source equals dropped plus inspected. A summary marked Failed can contain partial counts. |
+| `video.clearFramesReplayed` | Inspected clear pictures reread to produce the prefix of an uncapped, masked movie. The detector is not rerun. |
+| `frames[].sourceFrame`, `timestampSeconds`, `outputTimestampSeconds` | One-based source index, source presentation time and intended output time. The trace index counts inspected pictures. Gallery labels refer to source frame indices. |
+| `summary.totalMS`, `stages`, `models` | File wall time, accumulated file stages and per-model totals. Parallel skin and people timings overlap. Use wall time for speed comparisons. |
+
+## Release evidence and decision log
+
+| Decision | Fixture and pass condition |
+| --- | --- |
+| Preserve the full-rate baseline | Old saved settings retain their model and mask choices, with fast mode off. Clear 24, 29.97 and 30 fps clips in fast mode keep their bytes. |
+| Exercise new appearances and cuts | A 24-picture, 60 fps MP4 includes motion, a hard cut and isolated one-picture portraits. Full rate inspects 24 pictures and fast mode inspects 12. The tests reopen both MOVs and check presentation times, mask pixels, labels and audio. |
+| Remove between-tick subjects from a clear export | A 120 fps WebM puts a portrait in the second of 24 source pictures. All six exported pictures must resemble the clear reference. Its audio extends beyond the picture track and must keep its duration. |
+| Preserve sparse sections | A seven-picture variable-rate MP4 has a short 120 fps burst. Its five expected output timestamps are 0, 0.2, 7/30, 0.4 and 0.6 seconds. The last partial frame keeps the source end time. |
+| Control fractional-rate drift | A nonzero time origin and 3,000 synthetic timestamp intervals exercise 48, 50, 60, 90, 120 and 60000/1001 fps. Each emitted picture must cover its exact assigned tick. |
+
+The release repeats the 60 fps fast scan with YOLO26 Nano and Small, with skin detection enabled in both. These fixtures measure exported frame decisions and visible paint. They do not measure silhouette accuracy on natural footage. [Verified measurements](benchmarks.md) · [Fixture generator](../Tools/video_samples.py) · [Shipping-app checks](../Sources/VerifyVideo.swift)
+
+## Experiments to run next on the M4
+
+| Priority | Experiment | How to decide |
+| --- | --- | --- |
+| 1. Find costly stages | Use the same 1080p and 4K clips at 30/60/120 fps. Include a mostly clear clip, a person appearing late, and continuous motion. Measure cold and warmed runs, median and p95 end-to-end time, peak memory, and model vs. decoder/encoder time. Profile Core ML and the Neural Engine with Instruments. | Try direct pixel-buffer preprocessing or overlapping decode with one inference job only if those stages dominate. Compare output masks, rotation, colors and peak memory against the current path. Apple describes hardware-specific performance reports and Instruments measurements. [Apple Core ML performance](https://developer.apple.com/videos/play/wwdc2022/10027/) |
+| 2. Improve recall with the existing models | Label small, occluded and newly entering people across cuts. Compare Nano, Small and Vision Fast on identical output timestamps. Evaluate a Small second pass on uncertain Nano proposals, and include confident misses where no proposal would trigger a retry. | Count missed person-frames, painted background, uncovered subject pixels and p95 added time. Choose a threshold from held-out clips. Additional inference needs a measured gain on these cases. [Recognition profiles](recognition.md) |
+| 3. Reduce mask flicker | Try a short Vision track seeded from a confirmed detection to support the current frame's mask. Continue full-frame detection on retained frames, reset tracking at cuts and measure rapid entrances and exits. | Compare consecutive uncovered frames, mask persistence after departure and false masks across cuts. Tracking alone only follows previously identified objects. [Apple Vision tracking](https://developer.apple.com/documentation/vision/tracking-multiple-objects-or-rectangles-in-video) |
+| 4. Tune compute placement | On the same M4 compare Core ML's current all-units scheduling against CPU/Neural Engine and CPU/GPU, with people/skin run concurrently and serially. Keep weights, inputs and thresholds fixed. | Record warmed inference, whole-file time and peak memory for each combination. Choose device-specific settings only after repeatable whole-file gains. [Apple async prediction and memory](https://developer.apple.com/videos/play/wwdc2023/10049/) |
+
+The paired release numbers include the full movie pipeline on the named build Mac. Pixel-buffer pool savings, tracking accuracy and M4 throughput still require separate measurements.

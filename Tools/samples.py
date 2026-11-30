@@ -9,6 +9,7 @@ import sys
 
 from PIL import Image, ImageDraw, ImageOps
 import imageio_ffmpeg
+from video_samples import make_video_samples
 
 inputs, out = map(Path, sys.argv[1:3])
 out.mkdir(parents=True, exist_ok=True)
@@ -96,4 +97,5 @@ for case in cases:
         case["expectedFrames"] = ["Clear","Masked"]
     elif case["file"] == "icon.ico":
         case["expectedFrames"] = ["Clear"] * 4
+cases.extend(make_video_samples(out, imageio_ffmpeg.get_ffmpeg_exe(), frames))
 (out/"index.json").write_text(json.dumps(cases,indent=2)+"\n")

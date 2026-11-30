@@ -11,7 +11,28 @@ let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
 private final class ModelStore {
     static let shared = ModelStore()
     private var models = [String: MLModel]()
+    private var inputPools = [Int: CVPixelBufferPool]()
     private let lock = NSLock()
+
+    func inputBuffer(edge: Int) throws -> CVPixelBuffer {
+        let pool: CVPixelBufferPool = try lock.withLock {
+            if let existing = inputPools[edge] { return existing }
+            let attrs: [String: Any] = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: edge, kCVPixelBufferHeightKey as String: edge,
+                kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]
+            ]
+            var created: CVPixelBufferPool?
+            guard CVPixelBufferPoolCreate(nil, nil, attrs as CFDictionary, &created) == kCVReturnSuccess,
+                  let created else { throw ScanFailure.unsupported }
+            inputPools[edge] = created
+            return created
+        }
+        var result: CVPixelBuffer?
+        guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &result) == kCVReturnSuccess,
+              let result else { throw ScanFailure.unsupported }
+        return result
+    }
     func get(_ name: String) throws -> MLModel {
         lock.lock(); defer { lock.unlock() }
         if let model = models[name] { return model }
@@ -27,10 +48,8 @@ private final class ModelStore {
 
 /// The drawing rectangle and inverse mapping share the exact same rounded padding.
 private func modelInput(_ image: CGImage, edge: Int, letterbox: Bool) throws -> (CVPixelBuffer, CGRect) {
-    var optional: CVPixelBuffer?
-    let attrs = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
-    guard CVPixelBufferCreate(nil, edge, edge, kCVPixelFormatType_32BGRA, attrs, &optional) == kCVReturnSuccess,
-          let buffer = optional, CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { throw ScanFailure.unsupported }
+    let buffer = try ModelStore.shared.inputBuffer(edge: edge)
+    guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { throw ScanFailure.unsupported }
     defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
     let scale = CGFloat(edge) / CGFloat(max(image.width, image.height))
     let w = letterbox ? max(1, Int((CGFloat(image.width) * scale).rounded())) : edge

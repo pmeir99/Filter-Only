@@ -56,6 +56,7 @@ final class Job {
     var firstFrame: FrameRecord?
     var preview: URL?
     var previewIsMasked = false
+    private var expectedMaskOnOutput = false
     init(file: URL, settings: Settings, policy: Policy, expected: String?) throws {
         folder = workRoot.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -78,8 +79,10 @@ final class Job {
     }
     func record(_ frame: FrameRecord) throws {
         var f = frame
-        if let labels = summary.expectedFrames, labels.indices.contains(f.index-1) {
-            f.expected = labels[f.index-1]
+        let labelIndex = (f.sourceFrame ?? f.index) - 1
+        if let labels = summary.expectedFrames, labels.indices.contains(labelIndex) {
+            f.expected = labels[labelIndex]
+            if f.expected == "Masked" { expectedMaskOnOutput = true }
             if f.decision != f.expected { summary.mismatchedFrames?.append(f.index) }
         }
         var data = try JSONEncoder().encode(f); data.append(10); try records.write(contentsOf: data)
@@ -90,6 +93,7 @@ final class Job {
     }
     /// Returns nil only after every selected detector ran successfully and cleared this frame.
     func frame(_ thumbnail: CGImage, size: CGSize, time: Double? = nil,
+               sourceFrame: Int? = nil, outputTime: Double? = nil,
                fullImage: () throws -> CIImage) throws -> CIImage? {
         let trace = ScanTimings(), started = clockMS(), index = summary.frames + 1
         let settings = summary.settings, policy = summary.policy
@@ -110,12 +114,14 @@ final class Job {
             reason = trace.phase + " · " + error.localizedDescription
             trace.next("failed")
             try record(FrameRecord(index: index, width: Int(size.width), height: Int(size.height), timestampSeconds: time,
-                                   decision: state, reason: reason, ms: clockMS()-started, stages: trace.stages, models: trace.models, findings: trace.findings))
+                                   decision: state, reason: reason, ms: clockMS()-started, stages: trace.stages, models: trace.models, findings: trace.findings,
+                                   sourceFrame: sourceFrame, outputTimestampSeconds: outputTime))
             throw FilterError.message(reason)
         }
         trace.next("complete")
         try record(FrameRecord(index: index, width: Int(size.width), height: Int(size.height), timestampSeconds: time,
-                               decision: state, reason: reason, ms: clockMS()-started, stages: trace.stages, models: trace.models, findings: trace.findings))
+                               decision: state, reason: reason, ms: clockMS()-started, stages: trace.stages, models: trace.models, findings: trace.findings,
+                               sourceFrame: sourceFrame, outputTimestampSeconds: outputTime))
         if preview == nil || painted != nil && !previewIsMasked {
             let source = painted ?? CIImage(cgImage: thumbnail)
             let scale = min(1.0, 820 / max(source.extent.width,source.extent.height))
@@ -134,6 +140,12 @@ final class Job {
         else {
             summary.decision = summary.maskedFrames > 0 ? "Masked" : "Clear"
             summary.reason = summary.frames == 1 ? firstFrame?.reason ?? "" : "\(summary.maskedFrames) of \(summary.frames) frames or pages masked."
+            if let video = summary.video {
+                summary.reason = "\(summary.maskedFrames) of \(summary.frames) output frames masked."
+                if video.limitedTo30FPS, summary.expectedFrames != nil {
+                    summary.expected = expectedMaskOnOutput ? "Masked" : "Clear"
+                }
+            }
         }
         summary.totalMS = clockMS()-start
         return ResultFile(summary: summary, output: error == nil ? output : nil, preview: error == nil ? preview : nil,
@@ -158,13 +170,13 @@ func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? 
         let ext = url.pathExtension.lowercased()
         if ExtraMedia.movies.contains(ext) || ExtraMedia.stills.contains(ext) {
             let video = ExtraMedia.movies.contains(ext), start = clockMS()
+            job.summary.inputType = (video ? "Video / " : "Image / ") + ext.uppercased() + " (FFmpeg)"
             let decoded = try await ExtraMedia.decode(input,folder:job.folder,video:video)
             defer { try? FileManager.default.removeItem(at:decoded) }
             job.summary.stages.append(Measurement(stage:"Decode with FFmpeg 9.1",ms:clockMS()-start))
-            let processed = video ? try await movie(decoded,job:job) : try rasters(decoded,job:job,original:input)
-            out = job.summary.maskedFrames == 0 ? input : processed
-            job.summary.inputType = (video ? "Video / " : "Image / ") + ext.uppercased() + " (FFmpeg)"
+            out = video ? try await movie(decoded,job:job,originalFile:input) : try rasters(decoded,job:job,original:input)
         } else if mediaType?.conforms(to: .movie) == true || ext == "m4v" {
+            job.summary.inputType = "Video / " + ext.uppercased()
             out = try await movie(input, job: job)
         } else if mediaType?.conforms(to: .audio) == true {
             throw FilterError.message("This audio file has no supported visual track. Open its artwork as an image.")

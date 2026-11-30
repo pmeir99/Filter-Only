@@ -26,6 +26,15 @@ for r in rows:
 lines += ['', 'The sample set includes two different skin tones, an isolated hand, an 88 px thumbnail and clear controls. Each file is scanned independently. Median and p95 are nearest-rank percentiles over eight files. The app can repeat this comparison on the target Mac.',
           '', '## Gallery differences', '']
 lines += ([f"- {s['file']} expected **{s['expected']}** and produced **{s['decision']}**." for s in misses] or ['All gallery decisions matched the labels.'])
+video = json.loads((directory / 'video-benchmark.json').read_text())
+lines += ['', '## Video filtration', '',
+          'The packaged app scanned labeled movies and reopened each export to check its pictures, timestamps and audio. Elapsed time is one end-to-end run per row on the Mac identified above.',
+          '', '| Clip | People model with skin | Mode | Source → inspected | Masked | Label misses | Elapsed |',
+          '| --- | --- | --- | ---: | ---: | ---: | ---: |']
+for s in video:
+    mode = '30 fps cap' if s['video']['limitedTo30FPS'] else 'Full rate'
+    lines.append(f"| {s['file']} | {s['settings']['profile']} | {mode} | {s['video']['sourceFrames']} → {s['frames']} | {s['maskedFrames']} | {len(s['mismatchedFrames'])} | {s['totalMS']:.1f} ms |")
+lines += ['', f"[Video measurements and stage times]({base}/download/{tag}/video-benchmark.json) · [Fixture design and interpretation](video.md)"]
 lines += ['', 'The counts describe these fixtures. They do not establish a general accuracy rate or a latency bound for other hardware or images.',
           '',f"[File-by-file results]({base}/download/{tag}/samples.json) · [Full comparison]({base}/download/{tag}/benchmark.json)", '']
 print('\n'.join(lines),end='')

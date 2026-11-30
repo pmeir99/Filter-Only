@@ -87,6 +87,7 @@ func verifyBundle(_ output: URL) async throws {
     try FileManager.default.removeItem(at:invalid)
     if !faults.isEmpty { throw FilterError.message(faults.joined(separator:"\n")) }
     try await verifyTreatments(all,policy:policy)
+    try await verifyVideos(all, policy: policy, into: output)
     if ProcessInfo.processInfo.environment["FILTER_TEST_UPDATES"] == "1", let previous = try await Updates.latest() {
         let stage = workRoot.appendingPathComponent("signed-release")
         try FileManager.default.createDirectory(at:stage,withIntermediateDirectories:true)
