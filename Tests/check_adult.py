@@ -10,12 +10,24 @@ import imageio_ffmpeg
 from PIL import Image, ImageOps
 
 model = ct.models.MLModel(sys.argv[1])
+# The CPU reference runs the same exported graph in full precision; only the accelerated
+# half-precision graph is bundled. Test graph correctness separately from rounding.
+reference = ct.models.MLModel(sys.argv[3], compute_units=ct.ComputeUnit.CPU_ONLY)
+errors = []
 for case in json.loads(Path("Tests/adult-reference.json").read_text()):
     with Image.open(Path(sys.argv[2]) / case["photo"]) as source:
         image = ImageOps.exif_transpose(source).convert("RGB").resize((224, 224), Image.Resampling.BILINEAR)
     actual = np.asarray(model.predict({"image": image})["probabilities"]).reshape(5)
-    np.testing.assert_allclose(actual, case["probabilities"], atol=0.015, rtol=0,
-                               err_msg=case["photo"])
+    expected = np.asarray(case["probabilities"])
+    full = np.asarray(reference.predict({"image": image})["probabilities"]).reshape(5)
+    np.testing.assert_allclose(full, expected, atol=0.004, rtol=0, err_msg=case["photo"] + " FP32 conversion")
+    difference = np.abs(actual - full)
+    errors.extend(difference)
+    score = lambda values: float(values[[1, 3, 4]].sum())
+    assert np.argmax(full) == np.argmax(actual) and (score(full) >= 0.5) == (score(actual) >= 0.5), case["photo"]
+    np.testing.assert_allclose(actual, full, atol=0.02, rtol=0, err_msg=case["photo"] + " FP16 execution")
+    print(case["photo"], "max FP16 probability error", round(float(difference.max()), 5))
+assert np.mean(errors) < 0.004, ("mean FP16 probability error", np.mean(errors))
 
 # Encode real cuts for the packaged app's decoder, classifier and movie-export check.
 fixtures = Path(sys.argv[2])

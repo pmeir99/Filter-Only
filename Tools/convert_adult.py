@@ -10,7 +10,7 @@ import numpy as np
 import tflite
 
 
-def convert(archive, destination):
+def convert(archive, destination, *, reference=False):
     with ZipFile(archive) as source:
         data = source.read("mobilenet_v2_140_224/saved_model.tflite")
         labels = source.read("mobilenet_v2_140_224/class_labels.txt").decode().split()
@@ -70,6 +70,7 @@ def convert(archive, destination):
 
     compiled = ct.convert(program, convert_to="mlprogram", minimum_deployment_target=ct.target.macOS14,
                           inputs=[ct.ImageType(name="image", shape=(1, 3, 224, 224), scale=1 / 255.0)],
+                          compute_precision=ct.precision.FLOAT32 if reference else ct.precision.FLOAT16,
                           outputs=[ct.TensorType(name="probabilities", dtype=np.float32)])
     compiled.author = "GantMan/nsfw_model"
     compiled.short_description = "MobileNetV2 1.4 · " + ", ".join(labels)
@@ -80,5 +81,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("archive", type=Path)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--reference", action="store_true", help="Write a full-precision verification model")
     args = parser.parse_args()
-    convert(args.archive, args.destination)
+    convert(args.archive, args.destination, reference=args.reference)

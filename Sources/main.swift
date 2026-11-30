@@ -84,14 +84,18 @@ func verifyBundle(_ output: URL) async throws {
     try pretty(reports).write(to:output.appendingPathComponent("samples.json"),atomically:true,encoding:.utf8)
     try pretty(comparisons).write(to:output.appendingPathComponent("benchmark.json"),atomically:true,encoding:.utf8)
     try FileManager.default.removeItem(at:invalid)
-    if !faults.isEmpty { throw FilterError.message(faults.joined(separator:"\n")) }
-    try await verifyTreatments(all,policy:policy)
-    try await verifyVideos(all, policy: policy, into: output)
+    do { try await verifyTreatments(all,policy:policy) }
+    catch { faults.append("Regional painting · " + error.localizedDescription) }
+    do { try await verifyVideos(all, policy: policy, into: output) }
+    catch { faults.append("Video · " + error.localizedDescription) }
     let environment = ProcessInfo.processInfo.environment
     if let fixtures = environment["FILTER_TEST_FIXTURES"] {
-        try await verifyProtection(all, policy: policy, fixtures: URL(fileURLWithPath: fixtures),
-                                   report: output.appendingPathComponent("protection-benchmark.json"))
+        do {
+            try await verifyProtection(all, policy: policy, fixtures: URL(fileURLWithPath: fixtures),
+                                       report: output.appendingPathComponent("protection-benchmark.json"))
+        } catch { faults.append("Frame protection · " + error.localizedDescription) }
     }
+    if !faults.isEmpty { throw FilterError.message(faults.joined(separator:"\n")) }
     let metadata = environment["FILTER_TEST_RELEASE_METADATA"].map { URL(fileURLWithPath: $0) }
     if environment["FILTER_TEST_UPDATES"] == "1", let previous = try await Updates.latest(metadataOnRateLimit: metadata) {
         let stage = workRoot.appendingPathComponent("signed-release")

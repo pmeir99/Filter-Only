@@ -37,7 +37,12 @@ private func verifyCoverage(_ samples: [Sample], foot: URL, policy: Policy) asyn
     let suit = CGRect(x: 0.47, y: 0.66, width: 0.08, height: 0.07)
     func fraction(_ image: CIImage, _ rect: CGRect) -> Double {
         let p = verificationPixels(image, topRect: rect)
-        return Double(stride(from: 0, to: p.count, by: 4).filter { p[$0] > 248 && p[$0+1] < 7 && p[$0+2] > 248 }.count) / Double(p.count/4)
+        guard !p.isEmpty else { return 0 }
+        var painted = 0
+        for i in stride(from: 0, to: p.count, by: 4) {
+            if p[i] > 248 && p[i + 1] < 7 && p[i + 2] > 248 { painted += 1 }
+        }
+        return Double(painted) / Double(p.count / 4)
     }
     for profile in [Profile.fast, .detail, .medium, .large, .extraLarge] {
         settings.profile = profile
