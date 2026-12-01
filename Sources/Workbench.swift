@@ -411,7 +411,8 @@ struct Preferences: View {
     @ObservedObject var model: Workbench; @Environment(\.dismiss) var dismiss
     private enum Pane: String, CaseIterable { case filters = "Filters", video = "Video Filters (Beta)", updates = "Updates", diagnostics = "Diagnostics" }
     @State private var pane = Pane.filters
-    @State private var credential = "", credentialStatus = ""
+    @State private var credential = ""
+    @State private var credentialStatus = ""
     var body: some View {
         VStack(alignment:.leading) {
             Text("Filter settings").font(.title2.bold()).padding([.horizontal,.top])
