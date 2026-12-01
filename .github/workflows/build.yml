@@ -121,7 +121,7 @@ jobs:
         run: |
           set -euo pipefail
           app="$RUNNER_TEMP/Relocated Filter/Filter Only.app"
-          "$app/Contents/MacOS/FilterOnly" --verify dist/diagnostics
+          "$app/Contents/MacOS/FilterOnly" --verify dist/diagnostics 2> >(tee dist/diagnostics/verification-errors.log >&2)
           tag="v1.0.${{ inputs.number }}"
           swift Tools/release_key.swift "$tag" dist/Filter-Only.zip dist/Filter-Only.sig
           "$app/Contents/MacOS/FilterOnly" --verify-local-update "$tag" "$PWD/dist/Filter-Only.zip" "$PWD/dist/Filter-Only.sig"
