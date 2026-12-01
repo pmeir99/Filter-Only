@@ -70,8 +70,9 @@ func verifyBundle(_ output: URL) async throws {
         }
     }
     let chosen = all.filter { ["portrait.jpg","jemison.webp","palm.png","coffee.tiff","rocket.bmp","two-people.jpg","thumbnail.png","alpha.png"].contains($0.file) }
+    try await verifyRouting(chosen, policy: policy, output: output.appendingPathComponent("photo-routing.json"))
     for profile in Profile.allCases {
-        var settings = Settings(); settings.profile = profile
+        var settings = Settings(); settings.automaticRouting = false; settings.profile = profile
         for pass in ["First pass","Repeat"] {
             var result = [Summary]()
             for s in chosen {

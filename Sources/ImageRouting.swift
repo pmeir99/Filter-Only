@@ -1,3 +1,4 @@
+import Accelerate
 import CoreGraphics
 import Foundation
 
@@ -22,7 +23,7 @@ enum ImageRouting {
     static func choose(_ image: CGImage) throws -> RouteChoice {
         let v = try styleEmbedding(image)
         let rows = try prompts.get()
-        let ranked = rows.map { row in (row, zip(row.vector,v).reduce(Float(0)) { $0 + $1.0 * $1.1 }) }
+        let ranked = rows.map { row in (row, vDSP.dot(row.vector, v)) }
             .sorted { $0.1 > $1.1 }
         let best = ranked[0]
         let rival = ranked.first { $0.0.route != best.0.route }!

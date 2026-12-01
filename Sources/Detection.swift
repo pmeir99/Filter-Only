@@ -143,6 +143,7 @@ func warmModel(_ model: WorkflowModel) throws {
     let image = try cg(field), policy = try Policy.current(), trace = ScanTimings()
     switch model {
     case .adult:
+        _ = try ImageRouting.choose(image)
         _ = try screenAdultContent(image, policy: policy)
     case .attributes:
         _ = try classifyFaceAttributes(image, policy: policy)

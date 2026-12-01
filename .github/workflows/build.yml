@@ -148,7 +148,7 @@ jobs:
           latest=true
           if [[ "$current" =~ ^v1\.0\.([0-9]+)$ && "${BASH_REMATCH[1]}" -gt "$GITHUB_RUN_NUMBER" ]]; then latest=false; fi
           if ! gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Filter Only $tag" --latest="$latest" --notes "Apple silicon · macOS 14 or newer. Unzip Filter-Only.zip and move Filter Only to Applications. The accompanying JSON files contain the sample results, execution times and signed build provenance." Filter-Only.zip provenance.json diagnostics/benchmark.json diagnostics/samples.json diagnostics/video-benchmark.json diagnostics/protection-benchmark.json diagnostics/classifier-precision.json diagnostics/web-media.json diagnostics/person-details-benchmark.json diagnostics/inline-playback.json diagnostics/gallery-protection.json
+            gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Filter Only $tag" --latest="$latest" --notes "Apple silicon · macOS 14 or newer. Unzip Filter-Only.zip and move Filter Only to Applications. The accompanying JSON files contain the sample results, execution times and signed build provenance." Filter-Only.zip provenance.json diagnostics/benchmark.json diagnostics/samples.json diagnostics/video-benchmark.json diagnostics/protection-benchmark.json diagnostics/classifier-precision.json diagnostics/web-media.json diagnostics/person-details-benchmark.json diagnostics/inline-playback.json diagnostics/gallery-protection.json diagnostics/photo-routing.json
           fi
           if [[ "$latest" == true ]]; then
             report="$RUNNER_TEMP/benchmarks.md"
