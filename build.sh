@@ -40,7 +40,8 @@ for name in yolo26{n,s,m,l,x}-seg; do
   unzip -oq "$cache/$name.zip" -d "$stage/$name"
   xcrun coremlcompiler compile "$stage/$name/$name.mlpackage" "$resources"
 done
-for model in "$cache/"DeepLabV3FP16.mlmodel "$cache/"YOLOv3Int8LUT.mlmodel "$cache/"YuNet.mlmodel; do xcrun coremlcompiler compile "$model" "$resources"; done
+python3 Tools/convert_yunet.py "$cache/yunet.onnx" "$stage/YuNet.mlmodel"
+for model in "$cache/"DeepLabV3FP16.mlmodel "$cache/"YOLOv3Int8LUT.mlmodel "$stage/YuNet.mlmodel"; do xcrun coremlcompiler compile "$model" "$resources"; done
 python3 Tools/convert_attributes.py "$cache/fastface-large128.onnx" "$stage/FaceAttributes.mlpackage"
 python3 Tests/check_attributes.py "$cache/fastface-large128.onnx" "$stage/FaceAttributes.mlpackage" "$cache"
 xcrun coremlcompiler compile "$stage/FaceAttributes.mlpackage" "$resources"

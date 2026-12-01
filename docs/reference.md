@@ -45,7 +45,7 @@ This reference is generated from the build and configuration files.
 | [yolo26n-seg.zip](https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26n-seg.mlpackage.zip) | `e825f3d544da635096f2e8185f7265924655205a4660ec93424469b2b79d67bd` |
 | [yolo26s-seg.zip](https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26s-seg.mlpackage.zip) | `d7d80080343204e5d94520170b8550b214d6b61072d7c27cb99eebe54cb9bcc6` |
 | [selfie.tflite](https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite) | `c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0` |
-| [YuNet.mlmodel](https://raw.githubusercontent.com/pmeir99/Mac-Proxy-Filter/c9cfda0ec07b2e6c468569142bc06301cabb4856/models/YuNet.mlmodel) | `2c1df120804b0dd347f2b81ae457ec8560d62eacb73eae8a6c8ecec3e89bc986` |
+| [yunet.onnx](https://huggingface.co/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/face_detection_yunet_2023mar.onnx) | `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4` |
 | [yolo26m-seg.zip](https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26m-seg.mlpackage.zip) | `3ff04b5de93d67f58cfc45897355ed1d8e327921da0f1d8247db5943d2548ea1` |
 | [yolo26l-seg.zip](https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26l-seg.mlpackage.zip) | `0bbd8fa0586eee0d63a62d96dddb62720c60dfaf4b1018e6be983ab13b419071` |
 | [yolo26x-seg.zip](https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26x-seg.mlpackage.zip) | `abaa7a2fe6042879c6adcad0bf1483bcdbba24e477f0d7a4d99557b2aa7d78c0` |
