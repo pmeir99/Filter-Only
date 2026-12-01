@@ -27,9 +27,12 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 rm -rf "$app"
 mkdir -p "$contents/MacOS" "$contents/Helpers" "$resources"
-xcrun swiftc -O -whole-module-optimization -swift-version 5 Sources/*.swift Sources/Reference/*.swift -o "$contents/MacOS/FilterOnly"
-xcrun swiftc -O -parse-as-library Helpers/Replace.swift -o "$contents/Helpers/replace"
 python3 Tools/fetch.py "$cache"
+python3 Tools/anime_model.py "$cache/animeface.xml" "$stage/AnimeWeights.h"
+xcrun clang -O2 -I"$stage" -c Instrumentation/Anime.c -o "$stage/Anime.o"
+xcrun clang -O2 -c Instrumentation/Counters.c -o "$stage/Counters.o"
+xcrun swiftc -O -whole-module-optimization -swift-version 5 -import-objc-header Instrumentation/Counters.h "$stage/Counters.o" "$stage/Anime.o" Sources/*.swift Sources/Reference/*.swift -o "$contents/MacOS/FilterOnly"
+xcrun swiftc -O -parse-as-library Helpers/Replace.swift -o "$contents/Helpers/replace"
 bash Tools/build-ffmpeg.sh "$cache/ffmpeg-9.1.tar.xz" "$cache/dav1d-1.5.4.tar.xz" "$contents/Helpers/ffmpeg"
 for name in yolo26{n,s,m,l,x}-seg; do
   unzip -oq "$cache/$name.zip" -d "$stage/$name"

@@ -75,7 +75,7 @@ struct Policy: Codable, Equatable {
         let url = URL(string: "https://raw.githubusercontent.com/pmeir99/Filter-Only/main/Configuration/filter.json")!
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (bytes, response) = try await URLSession.shared.bytes(for: req)
+        let (bytes, response) = try await URLSession.shared.bytes(for: req, delegate: TransferMetrics.shared)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw FilterError.message("GitHub could not supply the configuration.") }
         var data = Data()
         for try await byte in bytes {
@@ -112,6 +112,7 @@ struct Settings: Codable, Equatable {
     var checksAdult: Bool { workflowModel.map { $0 == .adult } ?? nsfwBlock }
     var estimatesPeople: Bool { workflowModel.map { $0 == .attributes } ?? personDetails }
     var coverageLabel: String { workflowModel?.coverage ?? target.label }
+    var artworkRecovery = true
     var nsfwBlock = true
     var personDetails = false
     var style = Style.solid
@@ -132,6 +133,7 @@ struct Settings: Codable, Equatable {
             includeIsolatedSkin = target == .both
         }
         workflowModel = try values.decodeIfPresent(WorkflowModel.self, forKey: .workflowModel)
+        artworkRecovery = try values.decodeIfPresent(Bool.self, forKey: .artworkRecovery) ?? true
         nsfwBlock = try values.decodeIfPresent(Bool.self, forKey: .nsfwBlock) ?? true
         personDetails = try values.decodeIfPresent(Bool.self, forKey: .personDetails) ?? false
         style = try values.decode(Style.self, forKey: .style)

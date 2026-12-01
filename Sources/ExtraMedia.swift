@@ -31,7 +31,7 @@ enum ExtraMedia {
             args += ["-map","0:v:0","-frames:v","1","-c:v","png","-pix_fmt","rgba","-update","1","-f","image2"]
         }
         process.arguments = args + [out.path]; process.standardError = errors; process.standardOutput = FileHandle.nullDevice
-        try process.run()
+        try ResourceLog.shared.launch(process); defer { ResourceLog.shared.finished(process) }
         do {
             var duration: Double?, position = 0.0, nextUpdate = 0.0
             while process.isRunning {

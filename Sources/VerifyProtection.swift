@@ -153,7 +153,7 @@ func verifyProtection(_ samples: [Sample], policy: Policy, fixtures: URL, report
                                       "Incorrect classifier or person routing for " + url.lastPathComponent)
                 if let a = frame.adult {
                     let borderline = a.primaryScore < a.threshold && a.primaryScore >= a.threshold * policy.reviewFraction
-                    try requireProtection(a.views == (borderline ? 2 : 1) && a.score >= a.primaryScore,
+                    try requireProtection(a.views == (borderline ? 2 : 1) + (a.artworkReviewed == true ? 1 : 0) && a.score >= a.primaryScore,
                                           "Incorrect adult review routing for " + url.lastPathComponent)
                     checksPerCount[a.views, default: 0] += 1
                 }

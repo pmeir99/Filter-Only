@@ -1,4 +1,5 @@
 {
+  "animeface.xml": ["https://raw.githubusercontent.com/nagadomi/lbpcascade_animeface/4433ab1ae1166ea75acfe99eb0f18709dac329a0/lbpcascade_animeface.xml", "9376d30ac38db6bda2a68b88b3b76bbd7e6aa33af47f7f5c76bc88ca75f1ce30"],
   "DeepLabV3FP16.mlmodel": [
     "https://ml-assets.apple.com/coreml/models/Image/ImageSegmentation/DeepLabV3/DeepLabV3FP16.mlmodel",
     "6c2c8cbe1c2d765f231408458b8c273976039ae04a05b112d748fc21cb3bfe95"

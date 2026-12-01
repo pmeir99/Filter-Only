@@ -45,6 +45,23 @@ import UniformTypeIdentifiers
             prepare()
         }
     }
+    var pasteMonitor: Any?
+    @Published var diagnosticsEnabled = UserDefaults.standard.bool(forKey: "filter.diagnostics") {
+        didSet {
+            UserDefaults.standard.set(diagnosticsEnabled, forKey: "filter.diagnostics")
+            ResourceLog.shared.setEnabled(diagnosticsEnabled)
+            if let issue = ResourceLog.shared.lastError { message = issue }
+        }
+    }
+    func exportDiagnostics() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Filter-Only-diagnostics.jsonl"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task {
+            do { try await Task.detached(priority: .utility) { try ResourceLog.shared.export(to: url) }.value }
+            catch { message = error.localizedDescription }
+        }
+    }
     var task: Task<Void,Never>?
     private var standaloneResults = [UUID]()
 
@@ -75,6 +92,7 @@ import UniformTypeIdentifiers
     }
     init() {
         settings = UserDefaults.standard.data(forKey:"filter.settings").flatMap { try? JSONDecoder().decode(Settings.self,from:$0) } ?? Settings()
+        ResourceLog.shared.setEnabled(diagnosticsEnabled)
     }
     func verifyWindow(report: URL) async {
         do {
@@ -339,6 +357,12 @@ struct Inspector: View {
                 }
                 Divider()
                 LabeledContent("Input to output",value:elapsed(result.summary.totalMS)).font(.headline)
+                if let parts = result.summary.wallBreakdown {
+                    ForEach(parts.indices, id: \.self) { i in
+                        LabeledContent(parts[i].stage, value: parts[i].ms.formatted(.number.precision(.fractionLength(3))) + " ms")
+                            .font(.caption.monospacedDigit())
+                    }
+                }
                 LabeledContent("Mask coverage", value: result.summary.settings.coverageLabel)
                 if let blocked = result.summary.fullyBlockedFrames {
                     LabeledContent("NSFW Block", value: "\(blocked) of \(result.summary.frames) fully covered")
@@ -382,7 +406,7 @@ struct Inspector: View {
 }
 struct Preferences: View {
     @ObservedObject var model: Workbench; @Environment(\.dismiss) var dismiss
-    private enum Pane: String, CaseIterable { case filters = "Filters", video = "Video Filters (Beta)", updates = "Updates" }
+    private enum Pane: String, CaseIterable { case filters = "Filters", video = "Video Filters (Beta)", updates = "Updates", diagnostics = "Diagnostics" }
     @State private var pane = Pane.filters
     var body: some View {
         VStack(alignment:.leading) {
@@ -394,6 +418,12 @@ struct Preferences: View {
                     FilterControls(settings: $model.settings)
                 case .video:
                     VideoControls(settings: $model.settings)
+                case .diagnostics:
+                    Section("Resource logging") {
+                        Toggle("Record detailed diagnostics", isOn: $model.diagnosticsEnabled)
+                        Text("Samples Filter Only and its active helpers once per second. Keeps up to 1 GB on this Mac. Export includes process counters, network transfers and filter timings.").font(.callout)
+                        Button("Export logs…") { model.exportDiagnostics() }
+                    }
                 case .updates:
                 Section("GitHub updates") {
                     Toggle("Check configuration at launch",isOn:$model.autoConfig)
@@ -409,6 +439,7 @@ struct FilterControls: View {
     @Binding var settings: Settings
     var body: some View {
         Section("Recognition") {
+            Toggle("Recognize illustrations and textured portraits", isOn: $settings.artworkRecovery)
             Toggle("NSFW Block", isOn: $settings.nsfwBlock)
                 .help("Cover a flagged image or video frame with solid black.")
             Picker("Mask coverage", selection: $settings.skinOnly) {

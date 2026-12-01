@@ -9,7 +9,7 @@ struct GitRelease: Decodable {
 enum Updates {
     static let repo = "pmeir99/Filter-Only", bundleID = "com.pmeir99.filter-only"
     static func latest(metadataOnRateLimit: URL? = nil) async throws -> GitRelease? {
-        let (data, response) = try await URLSession.shared.data(from: URL(string:"https://api.github.com/repos/" + repo + "/releases/latest")!)
+        let (data, response) = try await URLSession.shared.data(from: URL(string:"https://api.github.com/repos/" + repo + "/releases/latest")!, delegate: TransferMetrics.shared)
         if (response as? HTTPURLResponse)?.statusCode == 404 { return nil }
         let metadata: Data
         if let fallback = metadataOnRateLimit,
@@ -37,7 +37,7 @@ enum Updates {
         let expected = "https://github.com/" + repo + "/releases/download/" + release.tag_name + "/" + name
         guard let a = release.assets.first(where: { $0.name == name && $0.browser_download_url.absoluteString == expected }),
               a.size > 0, a.size <= 512*1024*1024, let digest = a.digest else { throw FilterError.message("The release is missing a verified " + name) }
-        let (file,response) = try await URLSession.shared.download(from:a.browser_download_url)
+        let (file,response) = try await URLSession.shared.download(from:a.browser_download_url, delegate: TransferMetrics.shared)
         try success(response)
         let reader = try FileHandle(forReadingFrom:file); defer { try? reader.close() }
         var hash = SHA256(), size: Int64 = 0
@@ -49,7 +49,7 @@ enum Updates {
     static func run(_ cmd: URL, _ args: [String]) throws {
         let p = Process(); p.executableURL = cmd; p.arguments = args
         p.standardOutput = FileHandle.nullDevice
-        try p.run(); p.waitUntilExit()
+        try ResourceLog.shared.launch(p); defer { ResourceLog.shared.finished(p) }; p.waitUntilExit()
         guard p.terminationStatus == 0 else { throw FilterError.message("Update verification failed at " + cmd.lastPathComponent + ".") }
     }
     static func stageVerified(_ release: GitRelease, in stage: URL) async throws -> URL {
@@ -81,7 +81,7 @@ enum Updates {
             try fm.copyItem(at:helpers.appendingPathComponent("replace"),to:helper)
             let proc = Process(); proc.executableURL = helper
             proc.arguments = [String(ProcessInfo.processInfo.processIdentifier),app.path,fresh.path,token]
-            try proc.run()
+            try ResourceLog.shared.launch(proc)
         } catch { try? fm.removeItem(at:stage); throw error }
         await MainActor.run { NSApp.terminate(nil) }
     }

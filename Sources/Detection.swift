@@ -110,6 +110,15 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
         trace.findings += skinPass.trace.findings
         reasons.append("\(skinMatte?.regions.count ?? 0) accepted skin regions (primary seed \(policy.skinSeed), edge \(policy.skinEdge), minimum \(policy.minimumSkinPixels) px)")
     }
+    if people == nil && (!settings.skinOnly || skinMatte == nil) && settings.artworkRecovery {
+        trace.next("Artwork recovery")
+        let (recovered, reason) = try recoverArtwork(image, settings: settings, policy: policy, trace: trace)
+        if let recovered {
+            if trace.collectPersonDetails { describePeople(image, people: recovered, skinOnly: false, policy: policy,
+                knownFaces: recovered.faces, knownBodies: nil, hasSkin: true, trace: trace, cache: detailCache) }
+            return (ConfirmedPeople(mattes: recovered.mattes + (skinMatte.map { [$0] } ?? []), faces: recovered.faces), reason)
+        }
+    }
     if trace.collectPersonDetails {
         describePeople(image, people: people, skinOnly: settings.skinOnly, policy: policy,
                        knownFaces: checkedFaces?.map(\.box), knownBodies: checkedBodies,

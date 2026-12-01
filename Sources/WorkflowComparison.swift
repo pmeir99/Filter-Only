@@ -208,7 +208,7 @@ struct ComparisonWorkspace: View {
                         Spacer()
                         Text(summary.totalMS.formatted(.number.precision(.fractionLength(1))) + " ms").monospacedDigit().help("Elapsed time from receiving this workflow’s input to its finished output")
                     }.contentShape(Rectangle())
-                }.buttonStyle(.plain).help("Inspect " + workflow.name)
+                }.buttonStyle(.plain).help("Inspect the result and timing breakdown for " + workflow.name)
             } else if let error = workflow.error {
                 Text(error).foregroundStyle(.orange).lineLimit(1).help(error)
             } else if comparison.running == workflow.id {

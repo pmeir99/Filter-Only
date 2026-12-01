@@ -73,6 +73,7 @@ final class Job {
         let log = folder.appendingPathComponent("frames.jsonl")
         try Data().write(to: log); records = try FileHandle(forWritingTo: log)
         summary = Summary(file: file.lastPathComponent, settings: settings, policy: policy, expected: expected)
+        ResourceLog.shared.event("job-start", ["job": folder.lastPathComponent, "inputType": file.pathExtension, "model": settings.workflowModel?.label ?? settings.profile.rawValue, "target": settings.coverageLabel])
         if settings.checksAdult { summary.fullyBlockedFrames = 0 }
         if expected != nil, let sample = (try? Sample.all())?.first(where: { $0.file == file.lastPathComponent }),
            let labels = sample.expectedFrames(for: settings) {
@@ -130,6 +131,8 @@ final class Job {
         if blocked { summary.fullyBlockedFrames = (summary.fullyBlockedFrames ?? 0) + 1 }
         if firstFrame == nil || (blocked && firstFrame?.adult?.blocksFrame != true)
             || (f.decision == "Masked" && firstFrame?.decision != "Masked") { firstFrame = f }
+        ResourceLog.shared.event("frame", ["job": folder.lastPathComponent, "index": f.index, "decision": f.decision, "ms": f.ms,
+            "stages": f.stages.map { ["operation":$0.stage,"ms":$0.ms] }, "models": f.models.map { ["operation":$0.stage,"ms":$0.ms] }])
         for m in f.models { summary.models[m.stage, default: 0] += m.ms }
     }
     /// Returns nil only after every selected detector ran successfully and cleared this frame.
@@ -145,7 +148,7 @@ final class Job {
             try ScanTimings.recording(trace) {
                 if settings.checksAdult {
                     trace.next("NSFW Block")
-                    let assessment = try screenAdultContent(thumbnail, policy: policy)
+                    let assessment = try time("Full-frame content check") { try screenAdultContent(thumbnail, policy: policy, artwork: settings.artworkRecovery) }
                     adult = assessment
                     if assessment.blocksFrame {
                         trace.next("Opaque frame")
@@ -157,15 +160,15 @@ final class Job {
                 }
                 trace.collectPersonDetails = settings.estimatesPeople
                 if settings.estimatesPeople && time != nil && detailCache == nil { detailCache = FaceAttributeCache() }
-                let (people, explanation) = try detectFrame(thumbnail, size: size, settings: settings, policy: policy,
-                                                            trace: trace, overlapDetectors: overlapDetectors, detailCache: detailCache)
+                let (people, explanation) = try time("Recognize and confirm regions") { try detectFrame(thumbnail, size: size, settings: settings, policy: policy,
+                                                            trace: trace, overlapDetectors: overlapDetectors, detailCache: detailCache) }
                 reason = explanation
                 if let people {
                     trace.next("full-resolution decode")
-                    let original = try fullImage()
+                    let original = try time("Decode original for edits") { try fullImage() }
                     unpainted = original
-                    painted = try compose(original, people: people,
-                                          opaqueJPEG: false, settings: settings.environment, trace: trace)
+                    painted = try time("Build mask and treatment") { try compose(original, people: people,
+                                          opaqueJPEG: false, settings: settings.environment, trace: trace) }
                 }
                 state = painted == nil ? "Clear" : "Masked"
             }
@@ -183,7 +186,7 @@ final class Job {
                                decision: state, reason: reason, ms: clockMS()-started, stages: trace.stages, models: trace.models, findings: trace.findings,
                                sourceFrame: sourceFrame, outputTimestampSeconds: outputTime, adult: adult,
                                personDetails: trace.personDetails, personDetailsError: trace.personDetailsError))
-        if firstFrame?.index == index {
+        if firstFrame?.index == index { try time("Render and save previews") {
             let source = painted ?? CIImage(cgImage: thumbnail)
             let scale = min(1.0, 820 / max(source.extent.width,source.extent.height))
             let image = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
@@ -202,7 +205,7 @@ final class Job {
                     originalPreview = originalURL
                 }
             }
-        }
+        } }
         return painted
     }
 
@@ -223,6 +226,10 @@ final class Job {
             }
         }
         summary.totalMS = clockMS()-start
+        let measured = summary.stages.reduce(0) { $0 + $1.ms }
+        summary.wallBreakdown = summary.stages + [Measurement(stage: "Setup, scheduling and other work", ms: max(0, summary.totalMS - measured))]
+        ResourceLog.shared.event("job-end", ["job":folder.lastPathComponent,"decision":summary.decision,"ms":summary.totalMS,
+            "breakdown":(summary.wallBreakdown ?? []).map { ["operation":$0.stage,"ms":$0.ms] }])
         return ResultFile(summary: summary, output: error == nil ? output : nil, preview: error == nil ? preview : nil,
                           originalPreview: error == nil ? originalPreview : nil,
                           log: folder.appendingPathComponent("frames.jsonl"), firstFrame: firstFrame)
@@ -281,6 +288,7 @@ func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? 
         return result
     } catch {
         if error is CancellationError || Task.isCancelled {
+            ResourceLog.shared.event("job-cancel", ["job":job.folder.lastPathComponent])
             try? job.records.close()
             try? FileManager.default.removeItem(at: job.folder)
             throw CancellationError()

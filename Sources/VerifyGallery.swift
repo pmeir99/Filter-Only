@@ -49,6 +49,17 @@ extension Workbench {
         try await Task.sleep(nanoseconds: 1_500_000_000)
         let idlePercent = 100 * Double(clock() - idleCPU) / Double(CLOCKS_PER_SEC) / ((clockMS() - idleWall) / 1000)
         print("PICKER_CPU_PERCENT", panelCPU, "IDLE_CPU_PERCENT", idlePercent)
+        try checkpoint("checking clipboard imports and wall-time accounting")
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        guard let pasteSample = try Sample.all().first(where: { $0.file == "portrait.jpg" }) else { throw ScanFailure.unsupported }
+        board.setData(try Data(contentsOf: pasteSample.url), forType: NSPasteboard.PasteboardType("public.jpeg"))
+        try check(pasteImages(from: board), "Image clipboard was rejected")
+        try await waitForRun()
+        guard let pasted = current, pasted.summary.decision == "Masked", let parts = pasted.summary.wallBreakdown else {
+            throw FilterError.message("Pasted image did not complete its scan")
+        }
+        try check(abs(parts.reduce(0) { $0 + $1.ms } - pasted.summary.totalMS) < 0.01, "Timing breakdown does not add to file total")
         try checkpoint("opening duplicate imported photos")
         guard let portrait = try Sample.all().first(where: { $0.file == "portrait.jpg" }) else { throw ScanFailure.unsupported }
         run([(portrait.url, nil), (portrait.url, nil)])

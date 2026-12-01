@@ -130,7 +130,7 @@ private func adultScores(_ image: CGImage, orientation: InputOrientation) throws
     return AdultScores(illustrated: values[1], explicit: values[3], suggestive: values[4])
 }
 
-func screenAdultContent(_ image: CGImage, policy: Policy) throws -> AdultScreening {
+func screenAdultContent(_ image: CGImage, policy: Policy, artwork: Bool = false) throws -> AdultScreening {
     let started = clockMS()
     let primary = try adultScores(image, orientation: .upright)
     let cutoff = policy.adultCutoff
@@ -140,9 +140,16 @@ func screenAdultContent(_ image: CGImage, policy: Policy) throws -> AdultScreeni
         let mirrored = try adultScores(image, orientation: .mirrored)
         if mirrored.total > primary.total { strongest = mirrored }
     }
-    return AdultScreening(illustrated: strongest.illustrated, explicit: strongest.explicit,
+    let artReview = artwork && strongest.total < cutoff && primary.illustrated >= cutoff * 0.15
+    if artReview {
+        let grouped = try adultScores(artworkView(image), orientation: .upright)
+        if grouped.total > strongest.total { strongest = grouped }
+    }
+    var result = AdultScreening(illustrated: strongest.illustrated, explicit: strongest.explicit,
                           suggestive: strongest.suggestive, score: strongest.total, threshold: cutoff,
-                          ms: clockMS() - started, primaryScore: primary.total, views: review ? 2 : 1)
+                          ms: clockMS() - started, primaryScore: primary.total, views: (review ? 2 : 1) + (artReview ? 1 : 0))
+    result.artworkReviewed = artReview
+    return result
 }
 
 /// Core ML outputs may be strided or half precision. Convert the prototype bank

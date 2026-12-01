@@ -20,7 +20,7 @@ struct FilterStudio: App {
     @StateObject var model = Workbench()
     var body: some Scene {
         Window("Filter Only",id:"studio") { Studio(model:model).task {
-            model.prepare(); if model.autoConfig { model.checkConfig(quiet:true) }
+            model.installPasteShortcut(); model.prepare(); if model.autoConfig { model.checkConfig(quiet:true) }
             let args = CommandLine.arguments
             if args.count == 3 && args[1] == "--verify-window" {
                 await model.verifyWindow(report:URL(fileURLWithPath:args[2]))
@@ -28,6 +28,9 @@ struct FilterStudio: App {
         } }
             .defaultSize(width:1100,height:690)
             .commands {
+                CommandGroup(after: .pasteboard) {
+                    Button("Paste image or file") { _ = model.pasteImages(from: .general) }.disabled(model.busy)
+                }
                 CommandGroup(after:.appInfo) { Button("Check for app updates…") { model.checkApp() }.disabled(model.busy || model.updating)
                     Button("Refresh filter configuration") { model.checkConfig() } }
             }
@@ -37,6 +40,7 @@ struct FilterStudio: App {
 func verifyBundle(_ output: URL) async throws {
     try FileManager.default.createDirectory(at:output,withIntermediateDirectories:true)
     defer { try? FileManager.default.removeItem(at:workRoot) }
+    try await verifyDiagnosticLog(output)
     let all = try Sample.all(), policy = try Policy.current()
     var reports = [Summary](), comparisons = [BenchRow](), faults = [String]()
     for s in all {

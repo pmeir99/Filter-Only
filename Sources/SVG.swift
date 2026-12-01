@@ -77,7 +77,7 @@ func renderSVG(_ input: URL, folder: URL) throws -> URL {
         let child = Process(), pipe = Pipe()
         child.executableURL = URL(fileURLWithPath:"/usr/bin/gzip"); child.arguments = ["-dc",input.path]
         child.standardOutput = pipe; child.standardError = FileHandle.nullDevice
-        try child.run()
+        try ResourceLog.shared.launch(child); defer { ResourceLog.shared.finished(child) }
         defer {
             try? pipe.fileHandleForReading.close()
             if child.isRunning { child.terminate(); child.waitUntilExit() }
@@ -103,7 +103,7 @@ func renderSVG(_ input: URL, folder: URL) throws -> URL {
     // Fit either dimension in 4096 px before allocating the SVG surface.
     p.arguments = (check.longest > 4096 ? ["--zoom",String(4096 / check.longest)] : []) + [file.path,out.path]
     p.standardError = FileHandle.nullDevice
-    try p.run(); p.waitUntilExit()
+    try ResourceLog.shared.launch(p); defer { ResourceLog.shared.finished(p) }; p.waitUntilExit()
     guard p.terminationStatus == 0 else { throw FilterError.message("resvg could not rasterize this SVG.") }
     return out
 }

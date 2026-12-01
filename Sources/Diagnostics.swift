@@ -30,6 +30,7 @@ struct FrameRecord: Codable {
 
 struct AdultScreening: Codable {
     let illustrated, explicit, suggestive, score, threshold, ms, primaryScore: Double
+    var artworkReviewed: Bool?
     let views: Int
     var blocksFrame: Bool { score >= threshold }
 }
@@ -83,6 +84,7 @@ struct Summary: Codable {
     var fullyBlockedFrames: Int?
     var video: VideoMetrics?
     var stages = [Measurement](), models = [String: Double]()
+    var wallBreakdown: [Measurement]?
     var totalMS = 0.0
     var expected: String?
     var expectedFrames: [String]?

@@ -69,3 +69,7 @@ The Apple-silicon run below measured two portraits at each long-edge size. Each 
 | YOLO26 Small | 0 | 0 | 0 | 0 | 147.6 ms |
 
 At 48–88 px, YuNet was the first choice for face boxes in this test. DeepLab found the most portraits across all sizes, and also masked the coffee control at 88 px. The full filter includes independent confirmation and can produce different results from these individual probes. [Native run and diagnostics](https://github.com/pmeir99/Filter-Only/actions/runs/46659640502)
+
+### Illustrations, pixel art and textured portraits
+
+The configured filter can retry missed regions using a smoothed 128-pixel analysis view to recover forms beneath repeated high-frequency textures. YuNet on that view and an offline multiscale anime-face LBP cascade on the first view supply face anchors. DeepLab can expand anchored regions to person shapes, and skin components from the simplified view must overlap anatomical evidence. An exposed face provides local fallback coverage. Positive illustrated-content evidence below the normal full-frame block threshold can trigger an additional smoothed-view adult check. Each retained animation frame follows the same rules. **Recognize illustrations and textured portraits** controls these extra checks. Character proportions, occlusion and unconventional colors can still lead to misses. [Illustrated-face model](https://github.com/nagadomi/lbpcascade_animeface)
