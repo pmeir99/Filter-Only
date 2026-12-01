@@ -13,7 +13,7 @@ on:
         description: Apple silicon runner
         required: false
         type: choice
-        options: [macos-26, macos-15, xcode-27]
+        options: [self-hosted]
       number:
         required: false
         type: string
@@ -22,7 +22,7 @@ jobs:
   coordinate:
     if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 48
+    timeout-minutes: 90
     permissions: {actions: write, contents: write}
     outputs:
       winner: ${{ steps.race.outputs.winner }}
@@ -37,8 +37,8 @@ jobs:
           script: await require('./.github/scripts/race.cjs').coordinate({github, context, core})
   build:
     if: startsWith(github.ref, 'refs/heads/filter-only-races/') && inputs.parent != ''
-    runs-on: ${{ inputs.label }}
-    timeout-minutes: 35
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 75
     permissions: {actions: write, contents: write}
     steps:
       - id: claim
@@ -70,9 +70,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.claim.outputs.won == 'true'
         with: {persist-credentials: false}
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0, Node 24
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         if: steps.claim.outputs.won == 'true'
-        with: {python-version: '3.12', cache: pip, cache-dependency-path: Tools/requirements.txt}
+      - name: Prepare isolated Python
+        if: steps.claim.outputs.won == 'true'
+        run: |
+          uv python install 3.12
+          uv venv --seed --python 3.12 "$RUNNER_TEMP/filter-python"
+          echo "$RUNNER_TEMP/filter-python/bin" >> "$GITHUB_PATH"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, Node 24
         if: steps.claim.outputs.won == 'true'
         with:
@@ -105,24 +110,28 @@ jobs:
           FILTER_TEST_FIXTURES: ${{ github.workspace }}/.build/assets
         run: |
           set -euo pipefail
-          metadata="$RUNNER_TEMP/previous-release.json"
-          if gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$metadata"; then
-            export FILTER_TEST_RELEASE_METADATA="$metadata"
-          fi
-          unset GH_TOKEN
           app="$RUNNER_TEMP/Relocated Filter/Filter Only.app"
-          FILTER_TEST_UPDATES=1 "$app/Contents/MacOS/FilterOnly" --verify dist/diagnostics
+          "$app/Contents/MacOS/FilterOnly" --verify dist/diagnostics
+          tag="v1.0.${{ inputs.number }}"
+          swift Tools/release_key.swift "$tag" dist/Filter-Only.zip dist/Filter-Only.sig
+          "$app/Contents/MacOS/FilterOnly" --verify-local-update "$tag" "$PWD/dist/Filter-Only.zip" "$PWD/dist/Filter-Only.sig"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, Node 24
         if: always() && steps.claim.outputs.won == 'true'
         with: {name: diagnostics, path: dist/diagnostics, if-no-files-found: ignore}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.claim.outputs.won == 'true'
-        with: {name: Filter-Only, path: dist/Filter-Only.zip, if-no-files-found: error, compression-level: 0}
+        with:
+          name: Filter-Only
+          path: |
+            dist/Filter-Only.zip
+            dist/Filter-Only.sig
+          if-no-files-found: error
+          compression-level: 0
   release:
     needs: coordinate
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    permissions: {contents: write, actions: read, id-token: write, attestations: write, artifact-metadata: write}
+    permissions: {contents: write, actions: read}
     concurrency: {group: publish-filter-only, cancel-in-progress: false}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -131,24 +140,24 @@ jobs:
         with: {name: Filter-Only, run-id: '${{ needs.coordinate.outputs.winner }}', github-token: '${{ github.token }}'}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: {name: diagnostics, path: diagnostics, run-id: '${{ needs.coordinate.outputs.winner }}', github-token: '${{ github.token }}'}
-      - id: proof
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2, Node 24
-        with: {subject-path: Filter-Only.zip}
-      - name: Verify origin and publish the tested archive
+      - name: Publish verified private release
         env:
           GH_TOKEN: ${{ github.token }}
-          PROOF: ${{ steps.proof.outputs.bundle-path }}
         run: |
           set -euo pipefail
-          cp "$PROOF" provenance.json
-          gh attestation trusted-root > root.jsonl
-          gh attestation verify Filter-Only.zip -R "$GITHUB_REPOSITORY" --bundle provenance.json --custom-trusted-root root.jsonl --cert-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/build.yml@refs/heads/main" --deny-self-hosted-runners
           tag="v1.0.$GITHUB_RUN_NUMBER"
           current=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
           latest=true
           if [[ "$current" =~ ^v1\.0\.([0-9]+)$ && "${BASH_REMATCH[1]}" -gt "$GITHUB_RUN_NUMBER" ]]; then latest=false; fi
-          if ! gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Filter Only $tag" --latest="$latest" --notes "Apple silicon · macOS 14 or newer. Unzip Filter-Only.zip and move Filter Only to Applications. The accompanying JSON files contain the sample results, execution times and signed build provenance." Filter-Only.zip provenance.json diagnostics/benchmark.json diagnostics/samples.json diagnostics/video-benchmark.json diagnostics/protection-benchmark.json diagnostics/classifier-precision.json diagnostics/web-media.json diagnostics/person-details-benchmark.json diagnostics/inline-playback.json diagnostics/gallery-protection.json diagnostics/photo-routing.json
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Filter Only $tag" --notes "Apple silicon. Download Filter-Only.zip, unzip, and move Filter Only to Applications. Configure private update access under Settings → Updates."
+          fi
+          if [[ $(gh release view "$tag" --json isDraft --jq .isDraft) == true ]]; then
+            gh release upload "$tag" Filter-Only.zip Filter-Only.sig diagnostics/{benchmark,samples,photo-routing}.json --clobber
+            gh release edit "$tag" --draft=false --latest="$latest"
+          fi
+          if [[ "$latest" == true ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e --arg tag "$tag" '.tag_name == $tag and (.draft == false) and ([.assets[] | select(.size > 0 and .state == "uploaded") | .name] | contains(["Filter-Only.zip","Filter-Only.sig"]))'
           fi
           if [[ "$latest" == true ]]; then
             report="$RUNNER_TEMP/benchmarks.md"
@@ -162,3 +171,20 @@ jobs:
               if [[ "$attempt" == 3 ]]; then exit 1; fi
             done
           fi
+
+  verify-private-update:
+    needs: [release, coordinate]
+    runs-on: [self-hosted, macOS, ARM64]
+    permissions: {contents: read, actions: read}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: {name: Filter-Only, path: '${{ runner.temp }}/private-update-test', run-id: '${{ needs.coordinate.outputs.winner }}', github-token: '${{ github.token }}'}
+      - name: Fetch and stage the published update using the app
+        env:
+          FILTER_TEST_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          destination=$(mktemp -d)
+          trap 'rm -rf "$destination"' EXIT
+          ditto -x -k "$RUNNER_TEMP/private-update-test/Filter-Only.zip" "$destination"
+          "$destination/Filter Only.app/Contents/MacOS/FilterOnly" --verify-released "v1.0.$GITHUB_RUN_NUMBER"

@@ -1,3 +1,6 @@
+private let workbenchDefaults: UserDefaults = CommandLine.arguments.contains("--verify-window")
+    ? UserDefaults(suiteName: "com.pmeir99.filter-only.verify." + UUID().uuidString)! : .standard
+
 import AppKit
 import AVKit
 import SwiftUI
@@ -11,14 +14,14 @@ import UniformTypeIdentifiers
     @Published var selected: UUID?
     @Published var busy = false { didSet { if !busy { prepare() } } }
     @Published var progress = ""
-    @Published var settings: Settings { didSet { if let d = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(d,forKey:"filter.settings") } } }
+    @Published var settings: Settings { didSet { if let d = try? JSONEncoder().encode(settings) { workbenchDefaults.set(d,forKey:"filter.settings") } } }
     @Published var message: String?
     @Published var release: GitRelease?
     @Published var updating = false
     @Published var bench = [BenchRow]()
     @Published var comparisons = [UUID: WorkflowComparison]()
-    @Published var autoConfig = UserDefaults.standard.bool(forKey:"filter.autoConfig") {
-        didSet { UserDefaults.standard.set(autoConfig,forKey:"filter.autoConfig") }
+    @Published var autoConfig = workbenchDefaults.bool(forKey:"filter.autoConfig") {
+        didSet { workbenchDefaults.set(autoConfig,forKey:"filter.autoConfig") }
     }
     @Published var warming = false
     private(set) var warmup: Task<Void,Never>?
@@ -46,9 +49,9 @@ import UniformTypeIdentifiers
         }
     }
     var pasteMonitor: Any?
-    @Published var diagnosticsEnabled = UserDefaults.standard.bool(forKey: "filter.diagnostics") {
+    @Published var diagnosticsEnabled = workbenchDefaults.bool(forKey: "filter.diagnostics") {
         didSet {
-            UserDefaults.standard.set(diagnosticsEnabled, forKey: "filter.diagnostics")
+            workbenchDefaults.set(diagnosticsEnabled, forKey: "filter.diagnostics")
             ResourceLog.shared.setEnabled(diagnosticsEnabled)
             if let issue = ResourceLog.shared.lastError { message = issue }
         }
@@ -91,7 +94,7 @@ import UniformTypeIdentifiers
         return referenceSamples.first { $0.file == result.summary.file }
     }
     init() {
-        settings = UserDefaults.standard.data(forKey:"filter.settings").flatMap { try? JSONDecoder().decode(Settings.self,from:$0) } ?? Settings()
+        settings = workbenchDefaults.data(forKey:"filter.settings").flatMap { try? JSONDecoder().decode(Settings.self,from:$0) } ?? Settings()
         ResourceLog.shared.setEnabled(diagnosticsEnabled)
     }
     func verifyWindow(report: URL) async {
@@ -408,6 +411,7 @@ struct Preferences: View {
     @ObservedObject var model: Workbench; @Environment(\.dismiss) var dismiss
     private enum Pane: String, CaseIterable { case filters = "Filters", video = "Video Filters (Beta)", updates = "Updates", diagnostics = "Diagnostics" }
     @State private var pane = Pane.filters
+    @State private var credential = "", credentialStatus = ""
     var body: some View {
         VStack(alignment:.leading) {
             Text("Filter settings").font(.title2.bold()).padding([.horizontal,.top])
@@ -426,6 +430,19 @@ struct Preferences: View {
                     }
                 case .updates:
                 Section("GitHub updates") {
+                    SecureField("Fine-grained GitHub token", text: $credential)
+                    Text("Grant Contents read access for pmeir99/Filter-Only. The token is stored in your Mac Keychain.").font(.caption)
+                    HStack {
+                        Button("Save access") {
+                            do { try PrivateRelease.save(credential); credential = ""; credentialStatus = "Saved to Keychain." }
+                            catch { credentialStatus = error.localizedDescription }
+                        }.disabled(credential.isEmpty)
+                        Button("Remove access") {
+                            do { try PrivateRelease.forget(); credential = ""; credentialStatus = "Access removed." }
+                            catch { credentialStatus = error.localizedDescription }
+                        }
+                    }
+                    if !credentialStatus.isEmpty { Text(credentialStatus).font(.caption) }
                     Toggle("Check configuration at launch",isOn:$model.autoConfig)
                     HStack { Button("Refresh configuration") { dismiss(); model.checkConfig() }; Button("Check app version…") { dismiss(); model.checkApp() }.disabled(model.updating || model.busy) }
                 }

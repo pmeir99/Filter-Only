@@ -58,8 +58,7 @@ for helper in resvg gh; do
   path=$(find "$stage/$helper" -type f -name "$helper" | head -1)
   install -m 755 "$path" "$contents/Helpers/$helper"
 done
-"$contents/Helpers/gh" attestation trusted-root > "$resources/trusted_root.jsonl"
-test -s "$resources/trusted_root.jsonl"
+xcrun swift Tools/release_key.swift "$resources/ReleaseKey.pub"
 xcrun swift Tools/icon.swift "$stage/icon.png"
 mkdir -p "$stage/FilterOnly.iconset"
 for size in 16 32 128 256 512; do

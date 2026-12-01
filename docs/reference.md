@@ -54,4 +54,4 @@ This reference is generated from the build and configuration files.
 
 ## Apple silicon build runners
 
-macos-26, macos-15, xcode-27.
+self-hosted.

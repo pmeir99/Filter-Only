@@ -134,6 +134,13 @@ final class ResourceLog: @unchecked Sendable {
 
 final class TransferMetrics: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     static let shared = TransferMetrics()
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        guard request.url?.scheme == "https" else { completionHandler(nil); return }
+        var redirected = request
+        if request.url?.host != "api.github.com" { redirected.setValue(nil, forHTTPHeaderField: "Authorization") }
+        completionHandler(redirected)
+    }
     func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
         for t in metrics.transactionMetrics {
             ResourceLog.shared.event("network", ["host":t.request.url?.host ?? "", "method":t.request.httpMethod ?? "",

@@ -2,15 +2,15 @@ import AppKit
 import CryptoKit
 
 struct GitRelease: Decodable {
-    struct Asset: Decodable { let name: String; let size: Int64; let digest: String?; let browser_download_url: URL }
+    struct Asset: Decodable { let id: Int64; let name: String; let size: Int64; let digest: String?; let browser_download_url: URL }
     let tag_name: String, draft: Bool, prerelease: Bool
     let assets: [Asset]
 }
 enum Updates {
     static let repo = "pmeir99/Filter-Only", bundleID = "com.pmeir99.filter-only"
     static func latest(metadataOnRateLimit: URL? = nil) async throws -> GitRelease? {
-        let (data, response) = try await URLSession.shared.data(from: URL(string:"https://api.github.com/repos/" + repo + "/releases/latest")!, delegate: TransferMetrics.shared)
-        if (response as? HTTPURLResponse)?.statusCode == 404 { return nil }
+        let (data, response) = try await URLSession.shared.data(for: PrivateRelease.request("releases/latest"), delegate: TransferMetrics.shared)
+        if (response as? HTTPURLResponse)?.statusCode == 404 { throw FilterError.message("GitHub could not find a release accessible to this credential. Check repository access in Settings → Updates.") }
         let metadata: Data
         if let fallback = metadataOnRateLimit,
            let status = (response as? HTTPURLResponse)?.statusCode, [403, 429].contains(status) {
@@ -37,7 +37,7 @@ enum Updates {
         let expected = "https://github.com/" + repo + "/releases/download/" + release.tag_name + "/" + name
         guard let a = release.assets.first(where: { $0.name == name && $0.browser_download_url.absoluteString == expected }),
               a.size > 0, a.size <= 512*1024*1024, let digest = a.digest else { throw FilterError.message("The release is missing a verified " + name) }
-        let (file,response) = try await URLSession.shared.download(from:a.browser_download_url, delegate: TransferMetrics.shared)
+        let (file,response) = try await URLSession.shared.download(for: PrivateRelease.request("releases/assets/\(a.id)", accept: "application/octet-stream"), delegate: TransferMetrics.shared)
         try success(response)
         let reader = try FileHandle(forReadingFrom:file); defer { try? reader.close() }
         var hash = SHA256(), size: Int64 = 0
@@ -53,13 +53,11 @@ enum Updates {
         guard p.terminationStatus == 0 else { throw FilterError.message("Update verification failed at " + cmd.lastPathComponent + ".") }
     }
     static func stageVerified(_ release: GitRelease, in stage: URL) async throws -> URL {
-        let archive = stage.appendingPathComponent("Filter-Only.zip"), proof = stage.appendingPathComponent("provenance.json")
-        try await fetch("Filter-Only.zip", from:release,to:archive)
-        try await fetch("provenance.json", from:release,to:proof)
-        let helpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers")
-        try run(helpers.appendingPathComponent("gh"),["attestation","verify",archive.path,"-R",repo,
-                "--bundle",proof.path,"--custom-trusted-root",Bundle.main.resourceURL!.appendingPathComponent("trusted_root.jsonl").path,
-                "--cert-identity","https://github.com/" + repo + "/.github/workflows/build.yml@refs/heads/main","--deny-self-hosted-runners"])
+        let archive = stage.appendingPathComponent("Filter-Only.zip"), signature = stage.appendingPathComponent("Filter-Only.sig")
+        try await fetch("Filter-Only.zip", from: release, to: archive)
+        try await fetch("Filter-Only.sig", from: release, to: signature)
+        guard let digest = release.assets.first(where: { $0.name == "Filter-Only.zip" })?.digest else { throw ScanFailure.unsupported }
+        try verifySignature(tag: release.tag_name, digest: digest, signature: signature)
         try run(URL(fileURLWithPath:"/usr/bin/ditto"),["-x","-k",archive.path,stage.path])
         let fresh = stage.appendingPathComponent("Filter Only.app")
         try run(URL(fileURLWithPath:"/usr/bin/codesign"),["--verify","--deep","--strict",fresh.path])
@@ -68,6 +66,16 @@ enum Updates {
             throw FilterError.message("Release version or app identity does not match.")
         }
         return fresh
+    }
+    static func verifySignature(tag: String, digest: String, signature: URL) throws {
+        guard digest.hasPrefix("sha256:"), let url = Bundle.main.url(forResource: "ReleaseKey", withExtension: "pub") else {
+            throw FilterError.message("Missing update signature information.")
+        }
+        let signed = Data((repo + "\n" + tag + "\n" + digest.dropFirst(7) + "\n").utf8)
+        let key = try Curve25519.Signing.PublicKey(rawRepresentation: Data(contentsOf: url))
+        guard key.isValidSignature(try Data(contentsOf: signature), for: signed) else {
+            throw FilterError.message("This update was not signed by the release Mac.")
+        }
     }
     static func install(_ release: GitRelease) async throws {
         let fm = FileManager.default, app = Bundle.main.bundleURL, token = UUID().uuidString

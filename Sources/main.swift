@@ -1,3 +1,4 @@
+import CryptoKit
 import AppKit
 import SwiftUI
 import AVFoundation
@@ -122,7 +123,24 @@ func verifyBundle(_ output: URL) async throws {
     }
 }
 let args = CommandLine.arguments
-if args.count == 3 && args[1] == "--verify" {
+if args.count == 3 && args[1] == "--verify-released" {
+    Task {
+        do {
+            defer { try? FileManager.default.removeItem(at: workRoot) }
+            guard let release = try await Updates.latest(), release.tag_name == args[2] else { throw FilterError.message("Unexpected latest private release.") }
+            try FileManager.default.createDirectory(at: workRoot, withIntermediateDirectories: true)
+            _ = try await Updates.stageVerified(release, in: workRoot)
+            exit(0)
+        } catch { FileHandle.standardError.write(Data(error.localizedDescription.utf8)); exit(1) }
+    }
+    dispatchMain()
+} else if args.count == 5 && args[1] == "--verify-local-update" {
+    do {
+        let hash = SHA256.hash(data: try Data(contentsOf: URL(fileURLWithPath: args[3]), options: .mappedIfSafe))
+        let digest = "sha256:" + hash.map { String(format: "%02x", $0) }.joined()
+        try Updates.verifySignature(tag: args[2], digest: digest, signature: URL(fileURLWithPath: args[4]))
+    } catch { print(error.localizedDescription); exit(1) }
+} else if args.count == 3 && args[1] == "--verify" {
     Task {
         do { try await verifyBundle(URL(fileURLWithPath:args[2])); exit(0) }
         catch { FileHandle.standardError.write(Data((error.localizedDescription+"\n").utf8)); exit(1) }

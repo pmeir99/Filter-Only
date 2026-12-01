@@ -72,9 +72,7 @@ struct Policy: Codable, Equatable {
         return builtIn
     }
     static func refresh() async throws -> String {
-        let url = URL(string: "https://raw.githubusercontent.com/pmeir99/Filter-Only/main/Configuration/filter.json")!
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        let req = try PrivateRelease.request("contents/Configuration/filter.json?ref=main", accept: "application/vnd.github.raw+json")
         let (bytes, response) = try await URLSession.shared.bytes(for: req, delegate: TransferMetrics.shared)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw FilterError.message("GitHub could not supply the configuration.") }
         var data = Data()

@@ -41,7 +41,7 @@ Select a movie and choose **Compare full rate and fast** to run both modes on th
 
 ## Updates
 
-Choose **Check for app updates** in the application menu or **Filter settings → Updates → Check app version**. The installed app downloads the tested release, checks the published size and SHA-256, verifies the GitHub Actions signing identity against a bundled trust root, validates the macOS signature and app version, and swaps the app on the same volume. A failed launch restores the previous version. The first installation is manual.
+Download Filter-Only.zip once from the private Releases page and install it in Applications. In **Settings → Updates**, save a fine-grained GitHub token restricted to this repository with Contents read access. Subsequent version checks and configuration refreshes use Keychain. The updater verifies the release Mac’s Ed25519 signature, SHA-256, size, bundle identity and version before replacement. A failed launch restores the previous version.
 
 Choose **Refresh configuration** to fetch the small declarative [filter configuration](Configuration/filter.json) on its own. Optionally check at launch. Higher revisions within supported bounds are saved atomically for subsequent scans. The current scan keeps its original settings. An offline launch uses the last valid configuration or the bundled default. Threshold changes require only a configuration revision. Changes to Swift, model weights and codecs ship through a verified app release. [Update behavior and binary-delta options](docs/updates.md)
 
@@ -53,7 +53,7 @@ On an Apple silicon Mac with the macOS 26 SDK or newer, Xcode command line tools
 "dist/Filter Only.app/Contents/MacOS/FilterOnly" --verify dist/diagnostics
 ```
 
-On a code push to main, GitHub requests independent Apple silicon runs. The first runner to acquire the atomic claim cancels its siblings before checkout and compilation. The coordinator also cancels late-arriving runs. The winner builds and tests the relocated release ZIP. Only the coordinator's publishing job attests and releases that archive. Code pushed to a `verify/` branch runs the same native checks and retains its ZIP as an Actions artifact. Publishing is restricted to main. Configuration and documentation edits can ship independently. [Build runs](https://github.com/pmeir99/Filter-Only/actions/workflows/build.yml)
+Main builds run on the registered self-hosted macOS ARM64 runner. The Mac tests and signs the exact archive with its persistent release key. The publisher uploads the verified files to a draft, publishes it under Releases, and checks the authenticated latest-release endpoint. [Build runs](https://github.com/pmeir99/Filter-Only/actions/workflows/build.yml)
 
 [Sample credits and model notices](Licenses) · [Original proxy implementation](https://github.com/pmeir99/Mac-Proxy-Filter)
 

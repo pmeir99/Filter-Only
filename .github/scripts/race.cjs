@@ -1,5 +1,5 @@
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-const labels = ['macos-26', 'macos-15', 'xcode-27'];
+const labels = ['self-hosted'];
 
 exports.coordinate = async ({ github, context, core }) => {
   const repo = context.repo, git = github.rest.git, actions = github.rest.actions;
