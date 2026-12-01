@@ -57,3 +57,15 @@ The comparison model picker exposes the five YOLO26 segmenters, Vision Fast, the
 For whole-person masks on thumbnails, compare Nano, Small, Vision Fast and DeepLab. For face boxes, compare YuNet and Vision faces. OpenCV reports a training-scale range of roughly 10–300 pixels for YuNet faces. Our bundled 640 px preprocessing changes the scale at inference. Full-image dimensions and the size of the face or body inside it are distinct. Research on people under 20 pixels identifies subject scale as a separate detection challenge. [OpenCV YuNet model card](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) · [Scale Match for Tiny Person Detection](https://openaccess.thecvf.com/content_WACV_2020/html/Yu_Scale_Match_for_Tiny_Person_Detection_WACV_2020_paper.html)
 
 Native verification downsamples two portraits and two clear controls to 24, 48 and 88 pixels on the long edge, writes each as a new PNG and passes only that PNG to the app. Its diagnostics include per-file decisions and elapsed time in thumbnail-models.json. These four sources test coarse presence and false masks. They do not measure mask contours, population accuracy or NSFW recall.
+
+The Apple-silicon run below measured two portraits at each long-edge size. Each cell counts portraits with a mask out of two. False masks count the two controls across all three sizes. Median time covers all twelve file runs per detector, including model loads encountered during the run.
+
+| Individual detector | 24 px | 48 px | 88 px | False masks / 6 | Median wall time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| YuNet faces | 0 | 2 | 2 | 0 | 38.0 ms |
+| DeepLabV3 FP16 | 1 | 2 | 2 | 1 | 283.4 ms |
+| Vision Fast | 0 | 0 | 1 | 0 | 59.0 ms |
+| YOLO26 Nano | 0 | 0 | 0 | 0 | 102.0 ms |
+| YOLO26 Small | 0 | 0 | 0 | 0 | 147.6 ms |
+
+At 48–88 px, YuNet was the first choice for face boxes in this test. DeepLab found the most portraits across all sizes, and also masked the coffee control at 88 px. The full filter includes independent confirmation and can produce different results from these individual probes. [Native run and diagnostics](https://github.com/pmeir99/Filter-Only/actions/runs/46659640502)
