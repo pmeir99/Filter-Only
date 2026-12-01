@@ -90,6 +90,16 @@ jobs:
           BUILD_NUMBER: ${{ inputs.number }}
         run: |
           set -euo pipefail
+          mkdir -p dist/diagnostics
+          exec > >(tee dist/diagnostics/mac-build.log) 2>&1
+          for xcode in /Applications/Xcode*.app; do
+            if [[ -x "$xcode/Contents/Developer/usr/bin/xcodebuild" ]]; then
+              export DEVELOPER_DIR="$xcode/Contents/Developer"
+              break
+            fi
+          done
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          xcrun --sdk macosx --show-sdk-version
           python3 -m pip install -r Tools/requirements.txt
           xcrun swiftc -O -parse-as-library Sources/Reference/PersonMask.swift Tests/person_regions.swift -o "$RUNNER_TEMP/regions"
           "$RUNNER_TEMP/regions"
