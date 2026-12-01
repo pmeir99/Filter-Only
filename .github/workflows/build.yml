@@ -98,7 +98,7 @@ jobs:
               break
             fi
           done
-          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          export PATH="$RUNNER_TEMP/filter-python/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"
           xcrun --sdk macosx --show-sdk-version
           python3 -m pip install -r Tools/requirements.txt
           xcrun swiftc -O -parse-as-library Sources/Reference/PersonMask.swift Tests/person_regions.swift -o "$RUNNER_TEMP/regions"
