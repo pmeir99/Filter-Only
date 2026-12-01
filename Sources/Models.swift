@@ -345,3 +345,14 @@ func maskComponents(_ buffer: CVPixelBuffer, label: String, trace: ScanTimings) 
     let values = (0..<w*h).map { Float(bytes[($0/w)*stride + $0%w]) / 255 }
     return components(values, width: w, height: h, seed: 0.85, edge: 0.50, minimum: 8, label: label, trace: trace)
 }
+
+func styleEmbedding(_ image: CGImage) throws -> [Float] {
+    let (output, _) = try predict(image, name: "RouterImage", edge: 256, letterbox: false)
+    guard let array = output.featureValue(for: "final_emb_1")?.multiArrayValue, array.count == 512 else {
+        throw FilterError.message("Unexpected MobileCLIP embedding.")
+    }
+    let values = (0..<512).map { array[$0].floatValue }
+    let length = sqrt(values.reduce(Float(0)) { $0 + $1 * $1 })
+    guard length.isFinite, length > 0 else { throw ScanFailure.unsupported }
+    return values.map { $0 / length }
+}

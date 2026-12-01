@@ -59,6 +59,7 @@ extension Workbench {
         guard let pasted = current, pasted.summary.decision == "Masked", let parts = pasted.summary.wallBreakdown else {
             throw FilterError.message("Pasted image did not complete its scan")
         }
+        try check(pasted.summary.reason.contains("Automatic ·") && parts.contains { $0.stage == "Choose photo route" }, "Missing live photo routing evidence")
         try check(abs(parts.reduce(0) { $0 + $1.ms } - pasted.summary.totalMS) < 0.01, "Timing breakdown does not add to file total")
         try checkpoint("opening duplicate imported photos")
         guard let portrait = try Sample.all().first(where: { $0.file == "portrait.jpg" }) else { throw ScanFailure.unsupported }
@@ -68,6 +69,7 @@ extension Workbench {
         try await waitForRun()
         for item in gallery {
             guard case let .finished(result, nil) = item.status,
+                  result.summary.reason.contains("Automatic ·"),
                   let before = result.originalPreview, let after = result.preview,
                   let original = NSImage(contentsOf: before), let filtered = NSImage(contentsOf: after),
                   original.size == filtered.size, original.size.width > 0,

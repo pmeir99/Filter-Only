@@ -13,7 +13,7 @@ private final class SkinPass {
 }
 
 func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Policy, trace: ScanTimings,
-                 overlapDetectors: Bool = true, detailCache: FaceAttributeCache? = nil) throws -> (ConfirmedPeople?,String) {
+                 overlapDetectors: Bool = true, detailCache: FaceAttributeCache? = nil, route: RouteChoice? = nil) throws -> (ConfirmedPeople?,String) {
     if let model = settings.workflowModel {
         return try model.detect(image, size: size, settings: settings, policy: policy, trace: trace, cache: detailCache)
     }
@@ -23,17 +23,23 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
     } else if settings.target != .people { skinPass.run(image,policy,refineEdges:settings.skinOnly) }
     defer { group.wait() }
     let edge = Int(max(size.width,size.height))
-    var people: ConfirmedPeople?, reasons = [String]()
+    var people: ConfirmedPeople?, reasons = route.map { [$0.description] } ?? []
     if settings.target != .skin {
         trace.next("person detection")
         if settings.profile == .reference {
             people = try recognize(image,longestEdge:edge,settings:settings.environment,trace:trace)
             reasons.append(trace.recognition ?? "Proxy reference completed.")
         } else {
-            let found = settings.profile == .vision ? try fastVision(image,trace:trace)
-                : try yolo(image,profile:settings.profile,policy:policy,trace:trace)
+            let primary: Profile = route?.route == .drawing || route?.route == .pixel ? .detail : settings.profile
+            var found = primary == .vision ? try fastVision(image,trace:trace)
+                : try yolo(image,profile:primary,policy:policy,trace:trace)
+            reasons.append(primary.rawValue)
+            if found == nil && primary != settings.profile {
+                found = try yolo(image,profile:settings.profile,policy:policy,trace:trace)
+                reasons.append("Fallback · " + settings.profile.rawValue)
+            }
             if let found { people = ConfirmedPeople(mattes:[found],faces:[]) }
-            reasons.append("\(found?.regions.count ?? 0) person regions from \(settings.profile.rawValue)")
+            reasons.append("\(found?.regions.count ?? 0) person regions")
         }
     }
     group.wait()
@@ -112,11 +118,11 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
     }
     if people == nil && (!settings.skinOnly || skinMatte == nil) && settings.artworkRecovery {
         trace.next("Artwork recovery")
-        let (recovered, reason) = try recoverArtwork(image, settings: settings, policy: policy, trace: trace)
+        let (recovered, reason) = try recoverArtwork(image, settings: settings, policy: policy, trace: trace, route: route?.route)
         if let recovered {
             if trace.collectPersonDetails { describePeople(image, people: recovered, skinOnly: false, policy: policy,
                 knownFaces: recovered.faces, knownBodies: nil, hasSkin: true, trace: trace, cache: detailCache) }
-            return (ConfirmedPeople(mattes: recovered.mattes + (skinMatte.map { [$0] } ?? []), faces: recovered.faces), reason)
+            return (ConfirmedPeople(mattes: recovered.mattes + (skinMatte.map { [$0] } ?? []), faces: recovered.faces), (reasons + [reason]).joined(separator: " · "))
         }
     }
     if trace.collectPersonDetails {

@@ -186,7 +186,7 @@ import UniformTypeIdentifiers
             do {
                 let policy = try Policy.current()
                 for profile in (chosen.target == .skin ? [chosen.profile] : Profile.allCases) {
-                    var config = chosen; config.profile = profile
+                    var config = chosen; config.automaticRouting = false; config.profile = profile
                     for pass in ["First pass","Repeat"] {
                         var summaries = [Summary]()
                         for (i,sample) in photos.enumerated() {
@@ -294,7 +294,7 @@ struct Studio: View {
                             if model.warming { ProgressView().controlSize(.small); Text("Warming models…") }
                             if !model.warmFailures.isEmpty { Image(systemName: "exclamationmark.triangle").help(model.warmFailures.joined(separator: "\n")) }
                             Text(model.settings.target.label); Text("·")
-                            Text(model.settings.target == .skin ? "MediaPipe skin" : model.settings.profile.rawValue)
+                            Text(model.settings.target == .skin ? "MediaPipe skin" : (model.settings.automaticRouting ? "Automatic photo routing" : model.settings.profile.rawValue))
                             Spacer(); Text("\(model.results.count) results")
                         }
                     }
@@ -439,6 +439,9 @@ struct FilterControls: View {
     @Binding var settings: Settings
     var body: some View {
         Section("Recognition") {
+            Toggle("Automatically choose photo models", isOn: $settings.automaticRouting)
+                .onChange(of: settings.automaticRouting) { _, enabled in if enabled { settings.profile = .fast } }
+                .help("Matches each photo to on-device style prompts and selects a detector. Individual model workflows stay fixed.")
             Toggle("Recognize illustrations and textured portraits", isOn: $settings.artworkRecovery)
             Toggle("NSFW Block", isOn: $settings.nsfwBlock)
                 .help("Cover a flagged image or video frame with solid black.")
@@ -450,7 +453,7 @@ struct FilterControls: View {
                 Toggle("Also mask isolated skin", isOn: Binding(
                     get: { settings.includeIsolatedSkin },
                     set: { settings.target = $0 ? .both : .people }))
-                Picker("People model",selection:$settings.profile) {
+                if !settings.automaticRouting { Picker("People model",selection:$settings.profile) {
                     ForEach([Profile.fast, .detail], id: \.self) { Text($0.rawValue).tag($0) }
                     Section("Higher quality") {
                         ForEach([Profile.medium, .large, .extraLarge], id: \.self) { Text($0.rawValue).tag($0) }
@@ -458,7 +461,7 @@ struct FilterControls: View {
                     Section("Other people detectors") {
                         ForEach([Profile.vision, .reference], id: \.self) { Text($0.rawValue).tag($0) }
                     }
-                }.pickerStyle(.menu).help("Larger YOLO26 models use more memory and processing time.")
+                }.pickerStyle(.menu).help("Larger YOLO26 models use more memory and processing time.") }
             }
         }
         Section("Person details (Beta)") {
@@ -525,7 +528,7 @@ struct Comparison: View {
                 if a.missed != b.missed { return a.missed < b.missed }
                 return a.medianMS < b.medianMS
             }).first, let profile = Profile(rawValue:best.profile), model.settings.target != .skin {
-                Button("Use "+profile.rawValue) { model.settings.profile = profile; dismiss() }
+                Button("Use "+profile.rawValue) { model.settings.automaticRouting = false; model.settings.profile = profile; dismiss() }
             }
             if !model.bench.isEmpty { Button("Save comparison…") {
                 let p = NSSavePanel(); p.nameFieldStringValue = "filter-comparison.json"

@@ -28,6 +28,8 @@ trap 'rm -rf "$stage"' EXIT
 rm -rf "$app"
 mkdir -p "$contents/MacOS" "$contents/Helpers" "$resources"
 python3 Tools/fetch.py "$cache"
+python3 Tools/router.py "$cache" "$stage" "$resources"
+xcrun coremlcompiler compile "$stage/RouterImage.mlpackage" "$resources"
 python3 Tools/anime_model.py "$cache/animeface.xml" "$stage/AnimeWeights.h"
 xcrun clang -O2 -I"$stage" -c Instrumentation/Anime.c -o "$stage/Anime.o"
 xcrun clang -O2 -c Instrumentation/Counters.c -o "$stage/Counters.o"

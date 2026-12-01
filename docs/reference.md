@@ -38,6 +38,8 @@ This reference is generated from the build and configuration files.
 
 | Build input | SHA-256 |
 | --- | --- |
+| [router-image-model.mlmodel](https://huggingface.co/apple/coreml-mobileclip/resolve/3e0a7bfb9fe83da8a3efaa3fd8f7df24214bb947/mobileclip_s0_image.mlpackage/Data/com.apple.CoreML/model.mlmodel) | `2c1afa132c41c6535817cc67894bd7484bc2cbd084ed5e2f12b24f611af17591` |
+| [router-text-model.mlmodel](https://huggingface.co/apple/coreml-mobileclip/resolve/3e0a7bfb9fe83da8a3efaa3fd8f7df24214bb947/mobileclip_s0_text.mlpackage/Data/com.apple.CoreML/model.mlmodel) | `81eba836ff4dbc8ae021d70006288b533ba7eed3c2973d245b0d5ea047305bfd` |
 | [DeepLabV3FP16.mlmodel](https://ml-assets.apple.com/coreml/models/Image/ImageSegmentation/DeepLabV3/DeepLabV3FP16.mlmodel) | `6c2c8cbe1c2d765f231408458b8c273976039ae04a05b112d748fc21cb3bfe95` |
 | [YOLOv3Int8LUT.mlmodel](https://ml-assets.apple.com/coreml/models/Image/ObjectDetection/YOLOv3/YOLOv3Int8LUT.mlmodel) | `0e32f297ad9cfc0ea8e67276867956488c7ee10dc87c057da4debc939e20b76d` |
 | [yolo26n-seg.zip](https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26n-seg.mlpackage.zip) | `e825f3d544da635096f2e8185f7265924655205a4660ec93424469b2b79d67bd` |

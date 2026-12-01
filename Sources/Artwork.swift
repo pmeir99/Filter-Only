@@ -41,12 +41,26 @@ func illustratedFaces(_ image: CGImage) throws -> [PersonAnchor] {
     return clusters.filter { $0.votes >= 4 }.map { PersonAnchor(box: $0.box, isFace: true) }
 }
 
-func recoverArtwork(_ image: CGImage, settings: Settings, policy: Policy, trace: ScanTimings) throws -> (ConfirmedPeople?, String) {
+func recoverArtwork(_ image: CGImage, settings: Settings, policy: Policy, trace: ScanTimings, route: ImageRoute? = nil) throws -> (ConfirmedPeople?, String) {
     let simplified = try artworkView(image)
     // Use a separate recorder because a cached YuNet result belongs to the original raster.
-    let anchors = try FaceBoxes.detect(simplified, trace: ScanTimings())
-    let anime = try ScanTimings.measure("Illustrated face LBP") { try illustratedFaces(image) }
-    let faces = anchors + anime
+    func drawnFaces() throws -> [PersonAnchor] {
+        try ScanTimings.measure("Illustrated face LBP") { try illustratedFaces(image) }
+    }
+    func texturedFaces() throws -> [PersonAnchor] {
+        try FaceBoxes.detect(simplified, trace: ScanTimings())
+    }
+    var faces: [PersonAnchor]
+    switch route {
+    case .texture:
+        faces = try texturedFaces()
+        if faces.isEmpty { faces = try drawnFaces() }
+    case .drawing:
+        faces = try drawnFaces()
+        if faces.isEmpty { faces = try texturedFaces() }
+    default:
+        faces = try texturedFaces() + drawnFaces()
+    }
     guard !faces.isEmpty else { return (nil, "No confirmed artwork faces") }
     var mattes = [SelectedMatte]()
     if !settings.skinOnly {

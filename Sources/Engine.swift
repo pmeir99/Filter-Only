@@ -160,9 +160,15 @@ final class Job {
                 }
                 trace.collectPersonDetails = settings.estimatesPeople
                 if settings.estimatesPeople && time != nil && detailCache == nil { detailCache = FaceAttributeCache() }
+                var route: RouteChoice?
+                var routeError: String?
+                if time == nil && settings.automaticRouting && settings.profile == .fast && settings.workflowModel == nil {
+                    do { route = try self.time("Choose photo route") { try ImageRouting.choose(thumbnail) } }
+                    catch { routeError = "Router unavailable · " + error.localizedDescription }
+                }
                 let (people, explanation) = try self.time("Recognize and confirm regions") { try detectFrame(thumbnail, size: size, settings: settings, policy: policy,
-                                                            trace: trace, overlapDetectors: overlapDetectors, detailCache: detailCache) }
-                reason = explanation
+                                                            trace: trace, overlapDetectors: overlapDetectors, detailCache: detailCache, route: route) }
+                reason = [routeError, explanation].compactMap { $0 }.joined(separator: " · ")
                 if let people {
                     trace.next("full-resolution decode")
                     let original = try self.time("Decode original for edits") { try fullImage() }

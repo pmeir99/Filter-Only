@@ -112,6 +112,7 @@ struct Settings: Codable, Equatable {
     var checksAdult: Bool { workflowModel.map { $0 == .adult } ?? nsfwBlock }
     var estimatesPeople: Bool { workflowModel.map { $0 == .attributes } ?? personDetails }
     var coverageLabel: String { workflowModel?.coverage ?? target.label }
+    var automaticRouting = true
     var artworkRecovery = true
     var nsfwBlock = true
     var personDetails = false
@@ -133,6 +134,7 @@ struct Settings: Codable, Equatable {
             includeIsolatedSkin = target == .both
         }
         workflowModel = try values.decodeIfPresent(WorkflowModel.self, forKey: .workflowModel)
+        automaticRouting = try values.decodeIfPresent(Bool.self, forKey: .automaticRouting) ?? (profile == .fast)
         artworkRecovery = try values.decodeIfPresent(Bool.self, forKey: .artworkRecovery) ?? true
         nsfwBlock = try values.decodeIfPresent(Bool.self, forKey: .nsfwBlock) ?? true
         personDetails = try values.decodeIfPresent(Bool.self, forKey: .personDetails) ?? false
