@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
     let galleryID = UUID()
     @Published var activeMovie: MovieProgress?
     @Published var selected: UUID?
-    @Published var busy = false
+    @Published var busy = false { didSet { if !busy { prepare() } } }
     @Published var progress = ""
     @Published var settings: Settings { didSet { if let d = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(d,forKey:"filter.settings") } } }
     @Published var message: String?
@@ -21,27 +21,28 @@ import UniformTypeIdentifiers
         didSet { UserDefaults.standard.set(autoConfig,forKey:"filter.autoConfig") }
     }
     @Published var warming = false
-    private var warmup: Task<Void,Never>?
-    private var preparedFor: (Target, Profile?, Bool)?
-    private var warmupGeneration = 0
+    private(set) var warmup: Task<Void,Never>?
+    private(set) var openPanel: NSOpenPanel?
+    @Published private(set) var warmFailures = [String]()
+    private var pendingWarmup: [WorkflowModel]?
     func prepare() {
-        let snapshot = settings
-        let selection = (snapshot.target, snapshot.skinOnly ? nil : Optional(snapshot.profile), snapshot.nsfwBlock)
-        guard !busy else { return }
-        if let previous = preparedFor, previous == selection { return }
-        preparedFor = selection
-        warmup?.cancel()
-        warmupGeneration += 1
-        let generation = warmupGeneration
-        warming = true
-        let job = Task.detached(priority:.utility) {
-            guard !Task.isCancelled, let policy = try? Policy.current() else { return }
-            try? warmModels(snapshot,policy:policy)
+        if pendingWarmup == nil {
+            var seen = Set<WorkflowModel>()
+            let priority: [WorkflowModel] = [.people(settings.profile), .adult, .exposedSkin]
+            pendingWarmup = (priority + WorkflowModel.groups.flatMap { $0.1 }).filter { seen.insert($0).inserted }
         }
-        warmup = job
-        Task {
-            await job.value
-            if warmupGeneration == generation { warming = false; warmup = nil }
+        guard !busy, openPanel == nil, warmup == nil, let next = pendingWarmup?.first else { return }
+        pendingWarmup?.removeFirst()
+        warming = true
+        let work = Task.detached(priority: .utility) { () -> String? in
+            do { try autoreleasepool { try warmModel(next) }; return nil }
+            catch { return next.label + ": " + error.localizedDescription }
+        }
+        warmup = Task {
+            if let issue = await work.value { warmFailures.append(issue) }
+            warmup = nil
+            warming = false
+            prepare()
         }
     }
     var task: Task<Void,Never>?
@@ -92,8 +93,20 @@ import UniformTypeIdentifiers
         } catch { FileHandle.standardError.write(Data(error.localizedDescription.utf8)); exit(1) }
     }
     func open() {
-        let p = NSOpenPanel(); p.allowsMultipleSelection = true; p.canChooseDirectories = false
-        if p.runModal() == .OK { run(p.urls.map { ($0, nil) }) }
+        guard openPanel == nil, !busy else { return }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        openPanel = panel
+        let complete: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard let self else { return }
+            self.openPanel = nil
+            if response == .OK { self.run(panel.urls.map { ($0, nil) }) }
+            self.prepare()
+        }
+        if let window = NSApp.keyWindow {
+            panel.beginSheetModal(for: window, completionHandler: complete)
+        } else { panel.begin(completionHandler: complete) }
     }
     func samples(compare: Bool = false) {
         do {
@@ -261,6 +274,7 @@ struct Studio: View {
                             Button("Cancel") { model.task?.cancel() }
                         } else {
                             if model.warming { ProgressView().controlSize(.small); Text("Warming models…") }
+                            if !model.warmFailures.isEmpty { Image(systemName: "exclamationmark.triangle").help(model.warmFailures.joined(separator: "\n")) }
                             Text(model.settings.target.label); Text("·")
                             Text(model.settings.target == .skin ? "MediaPipe skin" : model.settings.profile.rawValue)
                             Spacer(); Text("\(model.results.count) results")
@@ -324,7 +338,7 @@ struct Inspector: View {
                     Text("\(result.summary.frames-misses.count) of \(result.summary.frames) inspected frame labels matched").font(.caption)
                 }
                 Divider()
-                LabeledContent("Total",value:elapsed(result.summary.totalMS)).font(.headline)
+                LabeledContent("Input to output",value:elapsed(result.summary.totalMS)).font(.headline)
                 LabeledContent("Mask coverage", value: result.summary.settings.coverageLabel)
                 if let blocked = result.summary.fullyBlockedFrames {
                     LabeledContent("NSFW Block", value: "\(blocked) of \(result.summary.frames) fully covered")
@@ -344,7 +358,7 @@ struct Inspector: View {
                     if video.droppedFrames > 0 { LabeledContent("Dropped before analysis", value: "\(video.droppedFrames)") }
                 } else { LabeledContent("Frames / pages",value:"\(result.summary.frames)") }
                 if let f = result.firstFrame { Text("Preview · Frame \(f.index) · \(f.width) × \(f.height)").font(.caption).foregroundStyle(.secondary) }
-                if !result.summary.models.isEmpty { DisclosureGroup("Model timings") {
+                if !result.summary.models.isEmpty { DisclosureGroup("Model operations") {
                     ForEach(result.summary.models.keys.sorted(),id:\.self) { key in
                         LabeledContent(key,value:elapsed(result.summary.models[key] ?? 0)).font(.caption)
                     }

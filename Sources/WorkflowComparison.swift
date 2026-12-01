@@ -70,7 +70,7 @@ struct FilterWorkflow: Identifiable {
                     model.activeMovie = progress
                     do {
                         let result = try await pipeline(source.input, settings: job.settings, policy: policy,
-                                                        expected: job.settings.workflowModel == nil ? sample?.expected(job.settings) : nil, movieProgress: progress)
+                                                        expected: job.settings.workflowModel == nil ? sample?.expected(job.settings) : nil, warmup: model.warmup, movieProgress: progress)
                         try Task.checkCancellation()
                         workflows[i].result = result
                         if inspected == nil { inspected = job.id }
@@ -206,7 +206,7 @@ struct ComparisonWorkspace: View {
                         Image(systemName: selected ? "checkmark.circle.fill" : "eye").foregroundStyle(Color.accentColor)
                         Text(summary.decision)
                         Spacer()
-                        Text(summary.totalMS.formatted(.number.precision(.fractionLength(1))) + " ms").monospacedDigit()
+                        Text(summary.totalMS.formatted(.number.precision(.fractionLength(1))) + " ms").monospacedDigit().help("Elapsed time from receiving this workflow’s input to its finished output")
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).help("Inspect " + workflow.name)
             } else if let error = workflow.error {
@@ -270,7 +270,7 @@ private struct WorkflowEditor: View {
 }
 
 private enum ComparisonMetric: String, CaseIterable {
-    case time = "Processing time", masked = "Frames masked", blocked = "Fully blocked"
+    case time = "Input to output", masked = "Frames masked", blocked = "Fully blocked"
 
     func value(_ result: Summary) -> Double? {
         switch self {

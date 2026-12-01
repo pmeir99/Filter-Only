@@ -56,7 +56,7 @@ final class Job {
     private let mediaQueue = DispatchQueue(label: "com.pmeir99.filter-only.media", qos: .userInitiated)
     private let cancellationLock = NSLock()
     private var cancelled = false
-    let start = clockMS()
+    let start: Double
     var summary: Summary
     var firstFrame: FrameRecord?
     var preview: URL?
@@ -64,7 +64,8 @@ final class Job {
     private var expectedMaskOnOutput = false
     private var detailCache: FaceAttributeCache?
     init(file: URL, settings: Settings, policy: Policy, expected: String?, movieProgress: MovieProgress?,
-         overlapDetectors: Bool) throws {
+         overlapDetectors: Bool, receivedAt: Double) throws {
+        start = receivedAt
         self.movieProgress = movieProgress
         self.overlapDetectors = overlapDetectors
         folder = workRoot.appendingPathComponent(UUID().uuidString)
@@ -234,9 +235,9 @@ func isMovieInput(_ url: URL) -> Bool {
 }
 
 func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? = nil, warmup: Task<Void, Never>? = nil,
-              movieProgress: MovieProgress? = nil, overlapDetectors: Bool = true) async throws -> ResultFile {
+              movieProgress: MovieProgress? = nil, overlapDetectors: Bool = true, receivedAt: Double = clockMS()) async throws -> ResultFile {
     let job = try Job(file: url, settings: settings, policy: policy, expected: expected,
-                      movieProgress: movieProgress, overlapDetectors: overlapDetectors)
+                      movieProgress: movieProgress, overlapDetectors: overlapDetectors, receivedAt: receivedAt)
     do {
         try Task.checkCancellation()
         let originals = job.folder.appendingPathComponent("original")

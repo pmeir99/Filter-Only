@@ -32,7 +32,7 @@ enum Target: String, Codable, CaseIterable {
     }
 }
 enum Style: String, Codable, CaseIterable { case solid = "Solid", blur = "Blur", pixelate = "Pixelate" }
-enum Shape: String, Codable, CaseIterable { case silhouette = "Silhouette", rectangle = "Rectangle" }
+enum Shape: String, Codable, CaseIterable { case silhouette = "Silhouette", extended = "Extended silhouette", rectangle = "Rectangle" }
 
 struct Policy: Codable, Equatable {
     let schema, revision: Int

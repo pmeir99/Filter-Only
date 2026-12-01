@@ -28,6 +28,27 @@ extension Workbench {
             guard let data = rep.representation(using: .png, properties: [:]) else { throw ScanFailure.unsupported }
             try data.write(to: directory.appendingPathComponent(name + ".png"))
         }
+        try checkpoint("measuring native open panel and checking warm-up")
+        open()
+        guard let panel = openPanel else { throw FilterError.message("File picker did not open.") }
+        // Let an already submitted Core ML request finish. No more warm-up
+        // requests may start while browsing, and cancelling must never import.
+        await warmup?.value
+        let beforeCount = results.count
+        try await Task.sleep(nanoseconds: 400_000_000)
+        let wall = clockMS(), cpu = clock()
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let panelCPU = 100 * Double(clock() - cpu) / Double(CLOCKS_PER_SEC) / ((clockMS() - wall) / 1000)
+        try check(warmup == nil && !busy && results.count == beforeCount, "Filtering ran while browsing the picker")
+        panel.cancel(nil)
+        for _ in 0..<100 where openPanel != nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        try check(openPanel == nil && !busy && results.count == beforeCount, "Cancelling the picker started an import")
+        while let step = warmup { await step.value }
+        try check(warmFailures.isEmpty, "Warm-up failures: " + warmFailures.joined(separator: ", "))
+        let idleWall = clockMS(), idleCPU = clock()
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let idlePercent = 100 * Double(clock() - idleCPU) / Double(CLOCKS_PER_SEC) / ((clockMS() - idleWall) / 1000)
+        print("PICKER_CPU_PERCENT", panelCPU, "IDLE_CPU_PERCENT", idlePercent)
         try checkpoint("opening duplicate imported photos")
         guard let portrait = try Sample.all().first(where: { $0.file == "portrait.jpg" }) else { throw ScanFailure.unsupported }
         run([(portrait.url, nil), (portrait.url, nil)])
@@ -213,7 +234,8 @@ extension Workbench {
         let one = comparison.newDraft(settings: defaults)
         comparison.update(one)
         var two = comparison.newDraft(settings: defaults)
-        two.settings.workflowModel = .yuNet
+        two.settings.workflowModel = .people(.detail)
+        two.settings.shape = .extended
         comparison.update(two)
         comparison.run(source: first, model: self)
         try await waitForRun()
@@ -221,6 +243,10 @@ extension Workbench {
         try check(runs.count == 2 && runs.allSatisfy { $0.summary.file == first.summary.file && $0.output != nil }
                   && runs.map(\.summary.settings) == [one.settings, two.settings] && settings == defaults,
                   "Workflow settings or results leaked between runs")
+        try check(runs.allSatisfy { result in
+            result.summary.totalMS >= (result.firstFrame?.ms ?? 0) && result.output != nil &&
+            !result.summary.models.keys.contains(where: { $0.hasPrefix("Load ") })
+        }, "A warmed detector reloaded or its file timer missed processing")
         let cardHost = NSHostingController(rootView: ComparisonWorkspace(source: first, model: self, comparison: comparison, close: {}))
         let cardWindow = NSWindow(contentViewController: cardHost)
         cardWindow.isReleasedWhenClosed = false

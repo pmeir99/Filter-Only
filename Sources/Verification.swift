@@ -18,6 +18,7 @@ func verificationPixels(_ image: CIImage, topRect: CGRect) -> [UInt8] {
 /// NASA's upright and EXIF-rotated portraits. A correct verdict alone cannot
 /// detect an upside-down matte or accidental full-person paint in skin mode.
 func verifyTreatments(_ samples: [Sample], policy: Policy) async throws {
+    try verifyExtendedSilhouette()
     let face = CGRect(x:0.40,y:0.16,width:0.06,height:0.07)
     let suit = CGRect(x:0.47,y:0.66,width:0.08,height:0.07)
     for file in ["portrait.jpg","oriented.jpg"] {
@@ -89,4 +90,30 @@ func verifyTreatments(_ samples: [Sample], policy: Policy) async throws {
     fields["adultThreshold"] = 1.1
     let unsafe = try JSONSerialization.data(withJSONObject: fields)
     guard (try? Policy.parse(unsafe)) == nil else { throw FilterError.message("Invalid adult threshold accepted.") }
+}
+
+private func verifyExtendedSilhouette() throws {
+    // Two separated people on a transparent cutout. Sample the arm/waist gap,
+    // an original person pixel, and the untouched space between the people.
+    let extent = CGRect(x: 0, y: 0, width: 100, height: 100)
+    let clear = CIImage(color: .clear).cropped(to: extent)
+    var cutout = clear
+    let parts = [CGRect(x: 10, y: 10, width: 8, height: 70), CGRect(x: 10, y: 70, width: 25, height: 10),
+                 CGRect(x: 70, y: 10, width: 8, height: 70), CGRect(x: 70, y: 70, width: 25, height: 10)]
+    for box in parts { cutout = CIImage(color: .white).cropped(to: box).composited(over: cutout) }
+    let regions = [CGRect(x: 0.1, y: 0.1, width: 0.25, height: 0.7), CGRect(x: 0.7, y: 0.1, width: 0.25, height: 0.7)]
+    let people = ConfirmedPeople(mattes: [SelectedMatte(image: cutout.composited(over: CIImage(color: .black).cropped(to: extent)), regions: regions)], faces: [])
+    func alpha(_ output: CIImage, _ x: Int, _ y: Int) -> UInt8 {
+        var pixel = [UInt8](repeating: 0, count: 4)
+        pixel.withUnsafeMutableBytes { context.render(output, toBitmap: $0.baseAddress!, rowBytes: 4,
+            bounds: CGRect(x: x, y: y, width: 1, height: 1), format: .RGBA8, colorSpace: rgb) }
+        return pixel[3]
+    }
+    for style in Style.allCases {
+        var settings = Settings(); settings.style = style; settings.shape = .extended
+        let painted = try compose(cutout, people: people, opaqueJPEG: false, settings: settings.environment, trace: ScanTimings())
+        guard alpha(painted, 26, 38) == 255, alpha(painted, 13, 52) == 255, alpha(painted, 50, 38) == 0 else {
+            throw FilterError.message("Extended silhouette left an outline or joined separate people in " + style.rawValue)
+        }
+    }
 }

@@ -22,7 +22,6 @@ final class SharedModel<Model> {
 private final class ModelStore {
     static let shared = ModelStore()
     private var models = [String: SharedModel<MLModel>]()
-    private var currentYOLO: String?
     private var inputPools = [Int: CVPixelBufferPool]()
     private let modelLock = NSLock(), poolLock = NSLock()
 
@@ -53,10 +52,6 @@ private final class ModelStore {
         }
         let config = MLModelConfiguration(); config.computeUnits = .all
         let model = try ScanTimings.measure("Load " + name) { SharedModel(try MLModel(contentsOf: url, configuration: config)) }
-        if name.hasPrefix("yolo26") {
-            if let previous = currentYOLO { models.removeValue(forKey: previous) }
-            currentYOLO = name
-        }
         models[name] = model
         return model
     }
