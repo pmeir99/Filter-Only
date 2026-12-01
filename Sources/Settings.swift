@@ -108,6 +108,10 @@ struct Settings: Codable, Equatable {
         get { target == .skin }
         set { target = newValue ? .skin : (includeIsolatedSkin ? .both : .people) }
     }
+    var workflowModel: WorkflowModel?
+    var checksAdult: Bool { workflowModel.map { $0 == .adult } ?? nsfwBlock }
+    var estimatesPeople: Bool { workflowModel.map { $0 == .attributes } ?? personDetails }
+    var coverageLabel: String { workflowModel?.coverage ?? target.label }
     var nsfwBlock = true
     var personDetails = false
     var style = Style.solid
@@ -127,6 +131,7 @@ struct Settings: Codable, Equatable {
         } else {
             includeIsolatedSkin = target == .both
         }
+        workflowModel = try values.decodeIfPresent(WorkflowModel.self, forKey: .workflowModel)
         nsfwBlock = try values.decodeIfPresent(Bool.self, forKey: .nsfwBlock) ?? true
         personDetails = try values.decodeIfPresent(Bool.self, forKey: .personDetails) ?? false
         style = try values.decode(Style.self, forKey: .style)
@@ -138,7 +143,9 @@ struct Settings: Codable, Equatable {
         fastVideoFiltration = try values.decodeIfPresent(Bool.self, forKey: .fastVideoFiltration) ?? false
     }
     var environment: [String: String] {
-        ["FILTER_STYLE":style.rawValue, "FILTER_SHAPE":skinOnly ? Shape.silhouette.rawValue : shape.rawValue, "FILTER_STRENGTH":String(strength),
-         "FILTER_PIXEL_SIZE":String(pixelSize), "FILTER_MARGIN":skinOnly ? "0" : String(margin), "FILTER_COLOR":color]
+        let skinMask = workflowModel.map { $0 == .exposedSkin } ?? skinOnly
+        let geometry = workflowModel?.boxes == true ? Shape.rectangle : (skinMask ? .silhouette : shape)
+        return ["FILTER_STYLE":style.rawValue, "FILTER_SHAPE":geometry.rawValue, "FILTER_STRENGTH":String(strength),
+         "FILTER_PIXEL_SIZE":String(pixelSize), "FILTER_MARGIN":skinMask ? "0" : String(margin), "FILTER_COLOR":color]
     }
 }

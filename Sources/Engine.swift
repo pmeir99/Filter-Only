@@ -72,7 +72,7 @@ final class Job {
         let log = folder.appendingPathComponent("frames.jsonl")
         try Data().write(to: log); records = try FileHandle(forWritingTo: log)
         summary = Summary(file: file.lastPathComponent, settings: settings, policy: policy, expected: expected)
-        if settings.nsfwBlock { summary.fullyBlockedFrames = 0 }
+        if settings.checksAdult { summary.fullyBlockedFrames = 0 }
         if expected != nil, let sample = (try? Sample.all())?.first(where: { $0.file == file.lastPathComponent }),
            let labels = sample.expectedFrames(for: settings) {
             summary.expectedFrames = labels
@@ -142,7 +142,7 @@ final class Job {
         var reason = "", painted: CIImage?, state = "Failed"
         do {
             try ScanTimings.recording(trace) {
-                if settings.nsfwBlock {
+                if settings.checksAdult {
                     trace.next("NSFW Block")
                     let assessment = try screenAdultContent(thumbnail, policy: policy)
                     adult = assessment
@@ -154,8 +154,8 @@ final class Job {
                         return
                     }
                 }
-                trace.collectPersonDetails = settings.personDetails
-                if settings.personDetails && time != nil && detailCache == nil { detailCache = FaceAttributeCache() }
+                trace.collectPersonDetails = settings.estimatesPeople
+                if settings.estimatesPeople && time != nil && detailCache == nil { detailCache = FaceAttributeCache() }
                 let (people, explanation) = try detectFrame(thumbnail, size: size, settings: settings, policy: policy,
                                                             trace: trace, overlapDetectors: overlapDetectors, detailCache: detailCache)
                 reason = explanation

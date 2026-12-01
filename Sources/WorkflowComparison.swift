@@ -30,6 +30,7 @@ struct FilterWorkflow: Identifiable {
             workflows[i].settings = draft.settings
             workflows[i].result = nil
             workflows[i].error = nil
+            if inspected == draft.id { inspected = nil }
         }
     }
 
@@ -69,7 +70,7 @@ struct FilterWorkflow: Identifiable {
                     model.activeMovie = progress
                     do {
                         let result = try await pipeline(source.input, settings: job.settings, policy: policy,
-                                                        expected: sample?.expected(job.settings), movieProgress: progress)
+                                                        expected: job.settings.workflowModel == nil ? sample?.expected(job.settings) : nil, movieProgress: progress)
                         try Task.checkCancellation()
                         workflows[i].result = result
                         if inspected == nil { inspected = job.id }
@@ -125,76 +126,122 @@ private struct ResultDetail: View {
     }
 }
 
-private struct ComparisonWorkspace: View {
+struct ComparisonWorkspace: View {
     let source: ResultFile
     @ObservedObject var model: Workbench
     @ObservedObject var comparison: WorkflowComparison
     let close: () -> Void
     @State private var editing: FilterWorkflow?
     @State private var metric = ComparisonMetric.time
+    @State private var chartOpen = false
+    @State private var scrollTo: UUID?
 
     var body: some View {
         VSplitView {
             ResultDetail(result: comparison.workflows.first { $0.id == comparison.inspected }?.result ?? source, model: model)
                 .frame(minHeight: 170)
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("Workflow comparison").font(.headline)
+                    Text("Workflows").font(.headline)
                     Spacer()
-                    Button("Add workflow") { editing = comparison.newDraft(settings: source.summary.settings) }
-                        .disabled(model.busy)
+                    Button { chartOpen = true } label: { Label("Chart", systemImage: "chart.bar") }
+                        .disabled(!comparison.workflows.contains { $0.result != nil })
+                    Button { editing = comparison.newDraft(settings: source.summary.settings) } label: {
+                        Label("Add workflow", systemImage: "plus")
+                    }.disabled(model.busy)
                     Button("Run all") { comparison.run(source: source, model: model) }
                         .buttonStyle(.borderedProminent).disabled(model.busy || comparison.workflows.isEmpty)
-                    Button { close() } label: { Image(systemName: "chevron.down") }
-                        .help("Collapse comparison")
+                    Button { close() } label: { Image(systemName: "chevron.down") }.help("Collapse comparison")
                 }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(comparison.workflows) { workflow in
-                            row(workflow)
-                            Divider()
-                        }
-                        if comparison.workflows.contains(where: { $0.result != nil }) {
-                            WorkflowChart(workflows: comparison.workflows, metric: $metric)
-                        }
-                    }.padding(.trailing, 4)
+                ScrollViewReader { reader in
+                    ScrollView(.horizontal) {
+                        HStack(alignment: .top, spacing: 10) {
+                            ForEach(comparison.workflows) { workflow in
+                                card(workflow).id(workflow.id)
+                            }
+                        }.padding(2)
+                    }
+                    .onChange(of: scrollTo) { _, id in
+                        if let id { reader.scrollTo(id, anchor: .trailing) }
+                    }
                 }
-            }.padding(12).frame(minHeight: 155, idealHeight: 255)
+            }.padding(12).frame(minHeight: 172, idealHeight: 178, maxHeight: 205, alignment: .top)
         }
         .sheet(item: $editing) { draft in
-            WorkflowEditor(draft: draft) { comparison.update($0) }
+            WorkflowEditor(draft: draft, movie: isMovieInput(source.input)) { saved in
+                comparison.update(saved)
+                scrollTo = saved.id
+            }
+        }
+        .sheet(isPresented: $chartOpen) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack { Text("Workflow results").font(.title2.bold()); Spacer(); Button("Done") { chartOpen = false }.keyboardShortcut(.defaultAction) }
+                ScrollView { WorkflowChart(workflows: comparison.workflows, metric: $metric).padding(.trailing, 6) }
+            }.padding(20).frame(width: 590, height: 350)
         }
     }
 
-    private func row(_ workflow: FilterWorkflow) -> some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(workflow.name).font(.callout.bold())
-                Text(workflow.settings.skinOnly ? "MediaPipe skin" : workflow.settings.profile.rawValue)
-                    .font(.caption).foregroundStyle(.secondary)
+    private func card(_ workflow: FilterWorkflow) -> some View {
+        let selected = workflow.result != nil && comparison.inspected == workflow.id
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(workflow.name).font(.headline).lineLimit(1).help(workflow.name)
+                Spacer()
+                Menu {
+                    Button("Configure…") { editing = workflow }
+                    Button("Remove", role: .destructive) { comparison.remove(workflow.id) }
+                } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .disabled(model.busy).accessibilityLabel("Options for " + workflow.name)
             }
-            Spacer()
+            WorkflowPicker(selection: Binding(get: { workflow.settings.workflowModel }, set: { choice in
+                var updated = workflow
+                updated.settings.workflowModel = choice
+                comparison.update(updated)
+            })).disabled(model.busy)
+            Divider()
             if let summary = workflow.result?.summary {
-                Text(summary.decision + " · " + summary.totalMS.formatted(.number.precision(.fractionLength(1))) + " ms")
-                    .font(.callout).monospacedDigit()
-                Button(comparison.inspected == workflow.id ? "Viewing" : "Inspect") { comparison.inspected = workflow.id }
-                    .disabled(comparison.inspected == workflow.id)
+                Button { comparison.inspected = workflow.id } label: {
+                    HStack {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "eye").foregroundStyle(Color.accentColor)
+                        Text(summary.decision)
+                        Spacer()
+                        Text(summary.totalMS.formatted(.number.precision(.fractionLength(1))) + " ms").monospacedDigit()
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).help("Inspect " + workflow.name)
             } else if let error = workflow.error {
-                Text(error).font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+                Text(error).foregroundStyle(.orange).lineLimit(1).help(error)
             } else if comparison.running == workflow.id {
-                ProgressView().controlSize(.small)
-            } else if comparison.running != nil {
-                Text("Queued").font(.caption).foregroundStyle(.secondary)
+                HStack { ProgressView().controlSize(.mini); Text("Running") }
+            } else {
+                Text(comparison.running == nil ? "Ready to run" : "Queued").foregroundStyle(.secondary)
             }
-            Button("Edit") { editing = workflow }.disabled(model.busy)
-            Button { comparison.remove(workflow.id) } label: { Image(systemName: "minus.circle") }
-                .help("Remove " + workflow.name).disabled(model.busy)
-        }.padding(.vertical, 2)
+        }.font(.callout).padding(12).frame(width: 218, alignment: .leading)
+        .background(selected ? Color.accentColor.opacity(0.08) : Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? Color.accentColor : Color.secondary.opacity(0.25)) }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct WorkflowPicker: View {
+    @Binding var selection: WorkflowModel?
+    var body: some View {
+        Picker("Model", selection: $selection) {
+            Text("Configured filter").tag(nil as WorkflowModel?)
+            ForEach(WorkflowModel.groups.indices, id: \.self) { i in
+                Section(WorkflowModel.groups[i].0) {
+                    ForEach(WorkflowModel.groups[i].1, id: \.self) { model in
+                        Text(model.label).tag(Optional(model))
+                    }
+                }
+            }
+        }.pickerStyle(.menu)
     }
 }
 
 private struct WorkflowEditor: View {
     @State var draft: FilterWorkflow
+    let movie: Bool
     let save: (FilterWorkflow) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -203,8 +250,14 @@ private struct WorkflowEditor: View {
             Text("Workflow settings").font(.title2.bold()).padding([.top, .horizontal])
             Form {
                 TextField("Name", text: $draft.name)
-                FilterControls(settings: $draft.settings)
-                VideoControls(settings: $draft.settings)
+                WorkflowPicker(selection: $draft.settings.workflowModel)
+                if let choice = draft.settings.workflowModel {
+                    LabeledContent("Output", value: choice.coverage)
+                    if choice != .adult { MaskControls(settings: $draft.settings) }
+                } else {
+                    FilterControls(settings: $draft.settings)
+                }
+                if movie { VideoControls(settings: $draft.settings) }
             }.formStyle(.grouped)
             HStack {
                 Spacer()

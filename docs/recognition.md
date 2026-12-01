@@ -48,3 +48,12 @@ The gallery processes up to four files concurrently. Image and PDF scans, movie 
 ## Comparing workflows on an import
 
 Each workflow runs the same pipeline on the selected file’s input snapshot. The batch shares a policy revision and runs sequentially. Elapsed time includes input copying, model preparation encountered during the run, inference, rendering and encoding. Model caches can benefit later workflows. A single run measures the observed time on that Mac. The two coverage charts divide frame counts by the number inspected in each workflow, which can differ when fast video filtration is enabled. A failed scan has no coverage percentage.
+
+
+### Tiny images and individual models
+
+The comparison model picker exposes the five YOLO26 segmenters, Vision Fast, the proxy reference pipeline, DeepLabV3 person segmentation, YOLOv3 and Vision person boxes, YuNet and Vision face boxes, Vision hand boxes, MediaPipe skin, MobileNetV2 NSFW and FastFace with its required YuNet localizer. Choose **Configured filter** to exercise the combined pipeline and its normal confirmation rules. Choosing an individual detector measures its own findings, including any false positives. The inspector reports the selected coverage and the frame trace names the actual model calls. FastFace can return Unknown when too few face pixels are available.
+
+For whole-person masks on thumbnails, compare Nano, Small, Vision Fast and DeepLab. For face boxes, compare YuNet and Vision faces. OpenCV reports a training-scale range of roughly 10–300 pixels for YuNet faces. Our bundled 640 px preprocessing changes the scale at inference. Full-image dimensions and the size of the face or body inside it are distinct. Research on people under 20 pixels identifies subject scale as a separate detection challenge. [OpenCV YuNet model card](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) · [Scale Match for Tiny Person Detection](https://openaccess.thecvf.com/content_WACV_2020/html/Yu_Scale_Match_for_Tiny_Person_Detection_WACV_2020_paper.html)
+
+Native verification downsamples two portraits and two clear controls to 24, 48 and 88 pixels on the long edge, writes each as a new PNG and passes only that PNG to the app. Its diagnostics include per-file decisions and elapsed time in thumbnail-models.json. These four sources test coarse presence and false masks. They do not measure mask contours, population accuracy or NSFW recall.

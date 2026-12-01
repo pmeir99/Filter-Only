@@ -325,7 +325,7 @@ struct Inspector: View {
                 }
                 Divider()
                 LabeledContent("Total",value:elapsed(result.summary.totalMS)).font(.headline)
-                LabeledContent("Mask coverage", value: result.summary.settings.target.label)
+                LabeledContent("Mask coverage", value: result.summary.settings.coverageLabel)
                 if let blocked = result.summary.fullyBlockedFrames {
                     LabeledContent("NSFW Block", value: "\(blocked) of \(result.summary.frames) fully covered")
                 } else { LabeledContent("NSFW Block", value: "Off") }
@@ -333,7 +333,7 @@ struct Inspector: View {
                     LabeledContent("Preview adult score", value: assessment.score.formatted(.number.precision(.fractionLength(3))))
                     LabeledContent("Adult check", value: elapsed(assessment.ms))
                 }
-                if result.summary.settings.personDetails, result.preview != nil, let frame = result.firstFrame {
+                if result.summary.settings.estimatesPeople, result.preview != nil, let frame = result.firstFrame {
                     PersonDetailsPanel(frame: frame)
                 }
                 LabeledContent("Configured treatment", value: result.summary.settings.style.rawValue)
@@ -422,9 +422,17 @@ struct FilterControls: View {
             Text("Shows child/adult and male/female appearance estimates for detected people. Either estimate can be Unknown. Masking uses your usual settings.")
                 .font(.callout).foregroundStyle(.secondary)
         }
+        MaskControls(settings: $settings)
+    }
+}
+
+struct MaskControls: View {
+    @Binding var settings: Settings
+    private var skin: Bool { settings.workflowModel.map { $0 == .exposedSkin } ?? settings.skinOnly }
+    var body: some View {
         Section("Mask") {
             Picker("Treatment",selection:$settings.style) { ForEach(Style.allCases,id:\.self) { Text($0.rawValue) } }
-            if !settings.skinOnly {
+            if !skin && settings.workflowModel?.boxes != true {
                 Picker("Geometry",selection:$settings.shape) { ForEach(Shape.allCases,id:\.self) { Text($0.rawValue) } }
             }
             if settings.style == .solid {
@@ -436,7 +444,7 @@ struct FilterControls: View {
                 }),supportsOpacity:false)
             } else if settings.style == .blur { Slider(value:$settings.strength,in:0.05...1) { Text("Blur strength") } }
             else { Slider(value:$settings.pixelSize,in:0.05...1) { Text("Block size") } }
-            if !settings.skinOnly {
+            if !skin {
                 Slider(value:$settings.margin,in:0...0.2) { Text("Extra margin · \(Int(settings.margin*100))%") }
             }
         }
@@ -494,7 +502,7 @@ struct TraceView: View {
                 Text("Frame trace").font(.title2.bold()); Spacer()
                 Stepper("Frame \(index) of \(result.summary.frames)",value:$index,in:1...max(1,result.summary.frames))
             }
-            if result.summary.settings.personDetails, let frame = loadedFrame, frame.index == index {
+            if result.summary.settings.estimatesPeople, let frame = loadedFrame, frame.index == index {
                 ScrollView { PersonDetailsPanel(frame: frame) }.frame(maxHeight: 135)
                 Divider()
             }

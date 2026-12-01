@@ -94,7 +94,7 @@ private func uniqueBoxes(_ boxes: [CGRect]) -> [CGRect] {
     return result
 }
 
-private func detailBodies(_ image: CGImage) throws -> [CGRect] {
+func detailBodies(_ image: CGImage) throws -> [CGRect] {
     let request = VNDetectHumanRectanglesRequest()
     request.upperBodyOnly = false
     try ScanTimings.measure("Person details · Vision bodies") {

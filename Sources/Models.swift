@@ -331,12 +331,15 @@ func skin(_ image: CGImage, policy: Policy, trace: ScanTimings, refineEdges: Boo
 }
 
 func fastVision(_ image: CGImage, trace: ScanTimings) throws -> SelectedMatte? {
-    let buffer = try visionMatte(image, quality: .fast)
+    try maskComponents(visionMatte(image, quality: .fast), label: "Vision person matte", trace: trace)
+}
+
+func maskComponents(_ buffer: CVPixelBuffer, label: String, trace: ScanTimings) throws -> SelectedMatte? {
     let w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer)
     guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { throw ScanFailure.unsupported }
     defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
     guard let base = CVPixelBufferGetBaseAddress(buffer) else { throw ScanFailure.unsupported }
     let stride = CVPixelBufferGetBytesPerRow(buffer), bytes = base.assumingMemoryBound(to: UInt8.self)
     let values = (0..<w*h).map { Float(bytes[($0/w)*stride + $0%w]) / 255 }
-    return components(values, width: w, height: h, seed: 0.85, edge: 0.50, minimum: 8, label: "Vision person matte", trace: trace)
+    return components(values, width: w, height: h, seed: 0.85, edge: 0.50, minimum: 8, label: label, trace: trace)
 }

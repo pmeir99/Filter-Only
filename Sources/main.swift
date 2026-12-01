@@ -92,6 +92,8 @@ func verifyBundle(_ output: URL) async throws {
     catch { faults.append("Inline playback · " + error.localizedDescription) }
     do { try await verifyGalleryProtection(all, policy: policy, into: output) }
     catch { faults.append("Gallery protection · " + error.localizedDescription) }
+    do { try await verifyThumbnailModels(all, policy: policy, directory: output) }
+    catch { faults.append("Thumbnail workflows · " + error.localizedDescription) }
     let environment = ProcessInfo.processInfo.environment
     if let fixtures = environment["FILTER_TEST_FIXTURES"] {
         do {

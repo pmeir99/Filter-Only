@@ -14,6 +14,9 @@ private final class SkinPass {
 
 func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Policy, trace: ScanTimings,
                  overlapDetectors: Bool = true, detailCache: FaceAttributeCache? = nil) throws -> (ConfirmedPeople?,String) {
+    if let model = settings.workflowModel {
+        return try model.detect(image, size: size, settings: settings, policy: policy, trace: trace, cache: detailCache)
+    }
     let skinPass = SkinPass(), group = DispatchGroup()
     if settings.target == .both && overlapDetectors {
         DispatchQueue.global(qos:.userInitiated).async(group:group) { skinPass.run(image,policy,refineEdges:false) }

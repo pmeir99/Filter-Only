@@ -213,7 +213,7 @@ extension Workbench {
         let one = comparison.newDraft(settings: defaults)
         comparison.update(one)
         var two = comparison.newDraft(settings: defaults)
-        two.settings.style = defaults.style == .pixelate ? .solid : .pixelate
+        two.settings.workflowModel = .yuNet
         comparison.update(two)
         comparison.run(source: first, model: self)
         try await waitForRun()
@@ -221,6 +221,18 @@ extension Workbench {
         try check(runs.count == 2 && runs.allSatisfy { $0.summary.file == first.summary.file && $0.output != nil }
                   && runs.map(\.summary.settings) == [one.settings, two.settings] && settings == defaults,
                   "Workflow settings or results leaked between runs")
+        let cardHost = NSHostingController(rootView: ComparisonWorkspace(source: first, model: self, comparison: comparison, close: {}))
+        let cardWindow = NSWindow(contentViewController: cardHost)
+        cardWindow.isReleasedWhenClosed = false
+        cardWindow.setContentSize(NSSize(width: 1024, height: 620))
+        cardWindow.orderFront(nil)
+        try await Task.sleep(nanoseconds: 350_000_000)
+        defer { cardWindow.close() }
+        let cardView = cardHost.view
+        cardView.displayIfNeeded()
+        guard let cardBitmap = cardView.bitmapImageRepForCachingDisplay(in: cardView.bounds) else { throw ScanFailure.unsupported }
+        cardView.cacheDisplay(in: cardView.bounds, to: cardBitmap)
+        try cardBitmap.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("workflow-cards.png"))
         two.settings = defaults
         comparison.update(two)
         try check(comparison.workflows[0].result != nil && comparison.workflows[1].result == nil,
