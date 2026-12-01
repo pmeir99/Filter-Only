@@ -148,7 +148,7 @@ final class Job {
             try ScanTimings.recording(trace) {
                 if settings.checksAdult {
                     trace.next("NSFW Block")
-                    let assessment = try time("Full-frame content check") { try screenAdultContent(thumbnail, policy: policy, artwork: settings.artworkRecovery) }
+                    let assessment = try self.time("Full-frame content check") { try screenAdultContent(thumbnail, policy: policy, artwork: settings.artworkRecovery) }
                     adult = assessment
                     if assessment.blocksFrame {
                         trace.next("Opaque frame")
@@ -160,14 +160,14 @@ final class Job {
                 }
                 trace.collectPersonDetails = settings.estimatesPeople
                 if settings.estimatesPeople && time != nil && detailCache == nil { detailCache = FaceAttributeCache() }
-                let (people, explanation) = try time("Recognize and confirm regions") { try detectFrame(thumbnail, size: size, settings: settings, policy: policy,
+                let (people, explanation) = try self.time("Recognize and confirm regions") { try detectFrame(thumbnail, size: size, settings: settings, policy: policy,
                                                             trace: trace, overlapDetectors: overlapDetectors, detailCache: detailCache) }
                 reason = explanation
                 if let people {
                     trace.next("full-resolution decode")
-                    let original = try time("Decode original for edits") { try fullImage() }
+                    let original = try self.time("Decode original for edits") { try fullImage() }
                     unpainted = original
-                    painted = try time("Build mask and treatment") { try compose(original, people: people,
+                    painted = try self.time("Build mask and treatment") { try compose(original, people: people,
                                           opaqueJPEG: false, settings: settings.environment, trace: trace) }
                 }
                 state = painted == nil ? "Clear" : "Masked"
@@ -186,7 +186,7 @@ final class Job {
                                decision: state, reason: reason, ms: clockMS()-started, stages: trace.stages, models: trace.models, findings: trace.findings,
                                sourceFrame: sourceFrame, outputTimestampSeconds: outputTime, adult: adult,
                                personDetails: trace.personDetails, personDetailsError: trace.personDetailsError))
-        if firstFrame?.index == index { try time("Render and save previews") {
+        if firstFrame?.index == index { try self.time("Render and save previews") {
             let source = painted ?? CIImage(cgImage: thumbnail)
             let scale = min(1.0, 820 / max(source.extent.width,source.extent.height))
             let image = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
