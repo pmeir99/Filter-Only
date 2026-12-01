@@ -132,7 +132,19 @@ func detectFrame(_ image: CGImage, size: CGSize, settings: Settings, policy: Pol
     }
     var mattes = people?.mattes ?? []
     if let skinMatte { mattes.append(skinMatte) }
-    let faces = people?.faces ?? []
+    var faces = people?.faces ?? []
+    // Compressed skin can fragment across the eyes and nose. Fill the inner
+    // face only where an independent face box overlaps accepted skin.
+    if settings.skinOnly, let skinMatte, let checkedFaces {
+        for anchor in checkedFaces {
+            let inner = anchor.box.insetBy(dx: anchor.box.width * 0.12, dy: anchor.box.height * 0.10)
+            let area = inner.width * inner.height
+            if area > 0 && skinMatte.regions.contains(where: { region in
+                let shared = inner.intersection(region)
+                return !shared.isNull && shared.width * shared.height >= 0.25 * area
+            }) { faces.append(inner) }
+        }
+    }
     let result = mattes.isEmpty && faces.isEmpty ? nil : ConfirmedPeople(mattes:mattes,faces:faces)
     return (result,reasons.joined(separator:" · "))
 }
