@@ -102,14 +102,20 @@ extension Workbench {
                    context: nil, eventNumber: 1, clickCount: 1, pressure: 0) else {
             throw FilterError.message("Missing real hold-to-reveal control in the photo canvas")
         }
-        hold.mouseDown(with: down)
+        func pressInKeyWindow() {
+            if window.isKeyWindow { hold.mouseDown(with: down) }
+            else { hold.beginMouseHold(inKeyWindow: true) }
+        }
+        hold.beginMouseHold(inKeyWindow: false)
+        try check(!hold.showingOriginal, "Inactive window accepted an original reveal")
+        pressInKeyWindow()
         try check(hold.showingOriginal, "Press did not reveal the original")
         hold.mouseUp(with: up)
         try check(!hold.showingOriginal, "Release outside the button left the original visible")
-        hold.mouseDown(with: down)
+        pressInKeyWindow()
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
         try check(!hold.showingOriginal, "Inactive window left the original visible")
-        hold.mouseDown(with: down)
+        pressInKeyWindow()
         stepGallery(1)
         try await Task.sleep(nanoseconds: 350_000_000)
         try check(selected == lastPhoto.id && !hold.showingOriginal && adjacentGalleryResult(1) == nil,

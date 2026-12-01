@@ -26,7 +26,11 @@ final class HoldOriginalButton: NSButton {
     required init?(coder: NSCoder) { nil }
 
     override func mouseDown(with event: NSEvent) {
-        guard isEnabled, window?.isKeyWindow == true else { return }
+        beginMouseHold(inKeyWindow: window?.isKeyWindow == true)
+    }
+
+    func beginMouseHold(inKeyWindow: Bool) {
+        guard isEnabled, inKeyWindow else { return }
         mouseHeld = true
         setHighlight()
     }
