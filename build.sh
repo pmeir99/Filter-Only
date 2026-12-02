@@ -38,7 +38,7 @@ xcrun coremlcompiler compile "$stage/ClassifierImage.mlpackage" "$resources"
 python3 Tools/anime_model.py "$cache/animeface.xml" "$stage/AnimeWeights.h"
 xcrun clang -target arm64-apple-macos27.0 -O2 -I"$stage" -c Instrumentation/Anime.c -o "$stage/Anime.o"
 xcrun clang -target arm64-apple-macos27.0 -O2 -c Instrumentation/Counters.c -o "$stage/Counters.o"
-xcrun swiftc -target arm64-apple-macos27.0 -O -whole-module-optimization -swift-version 5 -import-objc-header Instrumentation/Counters.h "$stage/Counters.o" "$stage/Anime.o" Sources/*.swift Sources/Reference/*.swift -o "$contents/MacOS/FilterOnly"
+xcrun swiftc -target arm64-apple-macos27.0 -O -whole-module-optimization -swift-version 5 -strict-concurrency=complete -import-objc-header Instrumentation/Counters.h "$stage/Counters.o" "$stage/Anime.o" Sources/*.swift Sources/Reference/*.swift -o "$contents/MacOS/FilterOnly"
 xcrun swiftc -target arm64-apple-macos27.0 -O -parse-as-library Helpers/Replace.swift -o "$contents/Helpers/replace"
 codec="$build/codec/ffmpeg"
 if [[ ! -x "$codec" ]]; then

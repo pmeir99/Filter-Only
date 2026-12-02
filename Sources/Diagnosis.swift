@@ -15,16 +15,33 @@ private struct Trial {
         }
         // Exercise each render treatment and target under automatic routing.
         for target in Target.allCases {
-            for shape in Shape.allCases {
+            for shape in (target == .skin ? [.silhouette] : Shape.allCases) {
                 for style in Style.allCases {
                     var settings = base
                     settings.workflowModel = nil
+                    settings.profile = .fast
                     settings.automaticRouting = true
                     settings.target = target
                     settings.shape = shape
                     settings.style = style
                     settings.personDetails = true
                     tests.append(Trial(name: ["Auto",target.rawValue,shape.rawValue,style.rawValue].joined(separator: " · "), settings: settings))
+                }
+            }
+        }
+        for profile in Profile.allCases {
+            for recovery in [false,true] {
+                for block in [false,true] {
+                    var settings = base
+                    settings.workflowModel = nil
+                    settings.profile = profile
+                    settings.automaticRouting = false
+                    settings.artworkRecovery = recovery
+                    settings.nsfwBlock = block
+                    settings.personDetails = true
+                    let name = [profile.rawValue, recovery ? "Artwork on" : "Artwork off",
+                                block ? "NSFW on" : "NSFW off"].joined(separator: " · ")
+                    tests.append(Trial(name: name, settings: settings))
                 }
             }
         }
@@ -120,6 +137,19 @@ private struct TrialTotals: Codable {
         }
     }
 
+    nonisolated static func verify(reference: URL, output: URL) async throws {
+        let before = try Data(contentsOf: reference)
+        let issues = try await measure([reference], Settings(), output) { _ in }
+        let report = output.appendingPathComponent("comparison-by-image-type.json")
+        let totals = try JSONDecoder().decode([String:[String:TrialTotals]].self, from: Data(contentsOf: report))
+        let expected = Trial.matrix(Settings()).count
+        guard issues == 0, totals.count == 1, totals.values.first?.count == expected,
+              totals.values.first?.values.allSatisfy({ $0.completed == 1 && $0.totalMS > 0 }) == true,
+              try Data(contentsOf: reference) == before else {
+            throw FilterError.message("Diagnosis regression: " + String(issues) + " issues across " + String(expected) + " configurations.")
+        }
+    }
+
     private nonisolated static func measure(_ files: [URL], _ settings: Settings, _ output: URL,
                                     status: (String) async -> Void) async throws -> Int {
         let fm = FileManager.default, policy = try Policy.current(), tests = Trial.matrix(settings)
@@ -164,6 +194,19 @@ private struct TrialTotals: Codable {
                 try save(totals,output.appendingPathComponent("comparison-by-image-type.json"))
             }
         }
+        var rows = ["image_type,configuration,completed,failed,mean_ms,metric,matches,compared"]
+        func quote(_ value: String) -> String { "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
+        for style in totals.keys.sorted() {
+            for (name, row) in (totals[style] ?? [:]).sorted(by: { $0.key < $1.key }) {
+                let metrics = row.comparisons.isEmpty ? [""] : row.comparisons.keys.sorted()
+                for metric in metrics {
+                    let mean = row.completed == 0 ? "" : String(row.totalMS / Double(row.completed))
+                    rows.append([quote(style),quote(name),String(row.completed),String(row.failed),mean,
+                                 quote(metric),String(row.agreements[metric,default:0]),String(row.comparisons[metric,default:0])].joined(separator: ","))
+                }
+            }
+        }
+        try rows.joined(separator: "\n").write(to: output.appendingPathComponent("comparison.csv"), atomically: true, encoding: .utf8)
         return issues
     }
 }

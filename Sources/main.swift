@@ -45,6 +45,7 @@ func verifyBundle(_ output: URL) async throws {
     try await verifyDiagnosticLog(output)
     let all = try Sample.all(), policy = try Policy.current()
     try verifyPhotoMetadata(all)
+    try await Diagnosis.verify(reference: workRoot.appendingPathComponent("metadata-check/portrait.jpg"), output: output.appendingPathComponent("diagnosis-check"))
     var reports = [Summary](), comparisons = [BenchRow](), faults = [String]()
     for s in all {
         let r = try await pipeline(s.url,settings:Settings(),policy:policy,expected:s.expected(Settings()))
