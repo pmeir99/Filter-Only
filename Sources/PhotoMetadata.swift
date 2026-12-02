@@ -75,6 +75,16 @@ enum PhotoMetadata {
                     let tmp = file.deletingLastPathComponent().appendingPathComponent("." + UUID().uuidString + ".tmp")
                     defer { try? FileManager.default.removeItem(at: tmp) }
                     let tags = CGImageMetadataCreateMutable()
+                    if type as String == UTType.jpeg.identifier,
+                       try JPEGMetadata.write(string, source:file,to:tmp) {
+                        if let check = CGImageSourceCreateWithURL(tmp as CFURL,nil), embedded(check) == string {
+                            try unchanged()
+                            try Task.checkCancellation()
+                            _ = try FileManager.default.replaceItemAt(file,withItemAt:tmp)
+                            return Saved(record:record,location:"Embedded XMP")
+                        }
+                        try FileManager.default.removeItem(at:tmp)
+                    }
                     if CGImageMetadataRegisterNamespaceForPrefix(tags, namespace as CFString, "filteronly" as CFString, nil),
                        CGImageMetadataSetValueWithPath(tags,nil,path as CFString,string as CFString),
                        let dest = CGImageDestinationCreateWithURL(tmp as CFURL,type,1,nil),

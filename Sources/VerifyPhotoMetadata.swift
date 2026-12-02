@@ -15,11 +15,13 @@ func verifyPhotoMetadata(_ samples: [Sample]) throws {
     let original = try pixels()
     for _ in 0..<2 {
         let saved = try PhotoMetadata.classify(url)
-        guard saved.location == "Embedded XMP", saved.record.personCount > 0, saved.record.alternatives.count == 3,
-              let source = CGImageSourceCreateWithURL(url as CFURL,nil), let value = PhotoMetadata.embedded(source),
-              value == String(decoding:try PhotoMetadata.json(saved.record),as:UTF8.self), try pixels() == original else {
-            throw FilterError.message("Classifier metadata or pixel round-trip failed.")
-        }
+        guard saved.location == "Embedded XMP" else { throw FilterError.message("JPEG metadata did not embed: " + saved.location) }
+        guard saved.record.personCount > 0 else { throw FilterError.message("Classifier missed the portrait subject") }
+        guard saved.record.alternatives.count == 3 else { throw FilterError.message("Classifier did not rank three styles") }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL,nil), let value = PhotoMetadata.embedded(source) else { throw FilterError.message("Missing XMP in replaced original") }
+        guard value == String(decoding:try PhotoMetadata.json(saved.record),as:UTF8.self) else { throw FilterError.message("Metadata did not round-trip in replaced original") }
+        guard try pixels() == original else { throw FilterError.message("Decoded JPEG pixels changed") }
+
     }
     guard try FileManager.default.contentsOfDirectory(atPath:folder.path) == ["portrait.jpg"] else {
         throw FilterError.message("Classifier left a second image.")
