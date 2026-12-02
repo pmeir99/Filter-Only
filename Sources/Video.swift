@@ -6,10 +6,9 @@ final class MovieReader {
     init(_ asset: AVAsset, _ track: AVAssetTrack) throws {
         reader = try AVAssetReader(asset: asset)
         output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA])
-        output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { throw FilterError.message("This video codec cannot be decoded.") }
         reader.add(output)
-        guard reader.startReading() else { throw reader.error ?? ScanFailure.unsupported }
+        try reader.start()
     }
     func next() throws -> CMSampleBuffer? {
         if let sample = output.copyNextSampleBuffer() { return sample }
@@ -32,7 +31,7 @@ private final class MovieWriter {
             kCVPixelBufferHeightKey as String:height, kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String:Any]])
         guard writer.canAdd(input) else { throw ScanFailure.unsupported }
         writer.add(input)
-        guard writer.startWriting() else { throw writer.error ?? ScanFailure.unsupported }
+        try writer.start()
         writer.startSession(atSourceTime:.zero)
     }
     func append(_ image: CIImage, at t: CMTime, job: Job) throws {
@@ -228,24 +227,19 @@ func movie(_ url: URL, job: Job, originalFile: URL? = nil) async throws -> URL {
     }
     let out = job.folder.appendingPathComponent("filtered.mov")
     guard let session = AVAssetExportSession(asset:composition,presetName:AVAssetExportPresetPassthrough) else { throw ScanFailure.unsupported }
-    session.outputURL = out; session.outputFileType = .mov
     let start = clockMS()
     progress?.stage(.audio, fraction: 0)
     let monitor = progress.map { tracker in
         Task {
-            while !Task.isCancelled {
-                tracker.stage(.audio, fraction: Double(session.progress))
-                try? await Task.sleep(nanoseconds: 250_000_000)
+            for await state in session.states(updateInterval: 0.25) {
+                if Task.isCancelled { break }
+                if case let .exporting(value) = state { tracker.stage(.audio, fraction: value.fractionCompleted) }
             }
         }
     }
-    await withTaskCancellationHandler {
-        await session.export()
-    } onCancel: { session.cancelExport() }
-    monitor?.cancel()
-    await monitor?.value
+    defer { monitor?.cancel() }
+    try await session.export(to: out, as: .mov)
     try Task.checkCancellation()
-    guard session.status == .completed else { throw session.error ?? ScanFailure.unsupported }
     job.summary.stages.append(Measurement(stage:"Mux audio tracks",ms:clockMS()-start))
     return out
 }

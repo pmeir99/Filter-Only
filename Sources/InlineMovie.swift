@@ -106,14 +106,14 @@ struct PlaybackSource {
                         }
                     }
                 }
-                failed = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] note in
+                failed = NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { [weak self] note in
                     let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
                     Task { @MainActor in
                         guard let self, self.session == id else { return }
                         self.playbackFailed(result, version: version, source: source, error: error)
                     }
                 }
-                end = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+                end = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
                     Task { @MainActor in
                         guard let self, self.session == id else { return }
                         self.stop()

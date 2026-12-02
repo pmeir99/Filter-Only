@@ -154,6 +154,7 @@ private struct TrialTotals: Codable {
                                     status: (String) async -> Void) async throws -> Int {
         let fm = FileManager.default, policy = try Policy.current(), tests = Trial.matrix(settings)
         let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
         func save<T:Encodable>(_ value: T, _ file: URL) throws {
             try encoder.encode(value).write(to: file, options: .atomic)
