@@ -1,4 +1,5 @@
 {
+  "Image-ExifTool-13.36.tar.gz": ["https://cpan.metacpan.org/authors/id/E/EX/EXIFTOOL/Image-ExifTool-13.36.tar.gz", "328a4a365db7d1051322897138a0665c405107e53f829d8d50ccf43b328e8c28"],
   "classifier-image-model.mlmodel": ["https://huggingface.co/apple/coreml-mobileclip/resolve/3e0a7bfb9fe83da8a3efaa3fd8f7df24214bb947/mobileclip_blt_image.mlpackage/Data/com.apple.CoreML/model.mlmodel", "3acaec5c9eca2f27b7dc6d3bffb19cbb94d34e97cdd8aec70987e4ae7de09fae"],
   "classifier-image-weight.bin": ["https://huggingface.co/apple/coreml-mobileclip/resolve/3e0a7bfb9fe83da8a3efaa3fd8f7df24214bb947/mobileclip_blt_image.mlpackage/Data/com.apple.CoreML/weights/weight.bin", "c12ec418eadf5d536f11e2e575b26c0d0bbc1270a7080d97f218a0a11595c289"],
   "classifier-image-Manifest.json": ["https://huggingface.co/apple/coreml-mobileclip/resolve/3e0a7bfb9fe83da8a3efaa3fd8f7df24214bb947/mobileclip_blt_image.mlpackage/Manifest.json", "112a034d18e8c76b21e491a94ee8236e6989021c13dfe9ea8ecd3ac6dc2bdabe"],

@@ -28,6 +28,9 @@ trap 'rm -rf "$stage"' EXIT
 rm -rf "$app"
 mkdir -p "$contents/MacOS" "$contents/Helpers" "$resources"
 python3 Tools/fetch.py "$cache"
+tar -xzf "$cache/Image-ExifTool-13.36.tar.gz" -C "$stage"
+mkdir -p "$resources/ExifTool"
+cp -R "$stage/Image-ExifTool-13.36/lib" "$stage/Image-ExifTool-13.36/exiftool" "$resources/ExifTool/"
 python3 Tools/router.py "$cache" "$stage" "$resources"
 xcrun coremlcompiler compile "$stage/RouterImage.mlpackage" "$resources"
 python3 Tools/router.py "$cache" "$stage" "$resources" classifier

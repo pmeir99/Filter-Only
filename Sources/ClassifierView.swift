@@ -21,7 +21,7 @@ import UniformTypeIdentifiers
         panel.allowedContentTypes = [.image,.folder]
         panel.prompt = "Add to classifier"
         panel.message = "Select images or folders. Classify and Save writes results to the originals."
-        panel.begin { response in
+        FilePanels.present(panel) { response in
             guard response == .OK else { return }
             self.load(panel.urls, remember: true)
         }
@@ -85,7 +85,7 @@ import UniformTypeIdentifiers
         } catch { message = error.localizedDescription }
     }
     func cancel() { worker?.cancel() }
-    func run() {
+    func run(useSaved: Bool = false) {
         guard !busy else { return }
         busy = true
         worker = Task {
@@ -95,7 +95,7 @@ import UniformTypeIdentifiers
                 let url = rows[i].id
                 message = "\(i+1) of \(rows.count) · \(url.lastPathComponent)"
                 rows[i].status = "Analyzing…"
-                let analysis = Task.detached(priority:.utility) { try autoreleasepool { try PhotoMetadata.classify(url) } }
+                let analysis = Task.detached(priority:.utility) { try autoreleasepool { try PhotoMetadata.classify(url,useSaved:useSaved) } }
                 do {
                     let result = try await withTaskCancellationHandler(operation:{ try await analysis.value },onCancel:{ analysis.cancel() })
                     rows[i].status = result.location; rows[i].record = result.record; saved += 1
@@ -123,6 +123,7 @@ struct ClassifierView: View {
                 if library.busy { Button("Cancel") { library.cancel() } }
                 else { Button("Classify and Save") { library.run() }.buttonStyle(.borderedProminent).disabled(library.rows.isEmpty) }
             }
+            Button("Add Finder and Preview labels from saved results") { library.run(useSaved:true) }.disabled(library.busy || library.rows.isEmpty)
             Text(library.message).font(.caption).foregroundStyle(.secondary)
             List(library.rows,selection:$library.selected) { row in
                 HStack { VStack(alignment:.leading) {

@@ -82,6 +82,7 @@ struct Summary: Codable {
     var inputType = "", outputType = "", decision = "Failed", reason = ""
     var frames = 0, maskedFrames = 0
     var fullyBlockedFrames: Int?
+    var inputMetadata: InputMetadata?
     var video: VideoMetrics?
     var stages = [Measurement](), models = [String: Double]()
     var wallBreakdown: [Measurement]?

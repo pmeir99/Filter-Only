@@ -48,7 +48,14 @@ extension Workbench {
         let idleWall = clockMS(), idleCPU = clock()
         try await Task.sleep(nanoseconds: 1_500_000_000)
         let idlePercent = 100 * Double(clock() - idleCPU) / Double(CLOCKS_PER_SEC) / ((clockMS() - idleWall) / 1000)
-        print("PICKER_CPU_PERCENT", panelCPU, "IDLE_CPU_PERCENT", idlePercent)
+        let savePanel = NSSavePanel()
+        FilePanels.present(savePanel) { _ in }
+        try await Task.sleep(nanoseconds:400_000_000)
+        let saveStart = clockMS(), saveCPU = clock()
+        try await Task.sleep(nanoseconds:1_500_000_000)
+        let savePercent = 100000*Double(clock()-saveCPU)/Double(CLOCKS_PER_SEC)/(clockMS()-saveStart)
+        savePanel.cancel(nil)
+        try pretty(["idle":idlePercent,"open":panelCPU,"save":savePercent]).write(to:directory.appendingPathComponent("panel-cpu.json"),atomically:true,encoding:.utf8)
         try checkpoint("checking clipboard imports and wall-time accounting")
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
@@ -68,13 +75,13 @@ extension Workbench {
                   "Repeated filenames lost their separate gallery slots")
         try await waitForRun()
         for item in gallery {
-            guard case let .finished(result, nil) = item.status,
+            guard case let .finished(result, tile?) = item.status, tile.width > 0,
                   result.summary.reason.contains("Automatic ·"),
                   let before = result.originalPreview, let after = result.preview,
                   let original = NSImage(contentsOf: before), let filtered = NSImage(contentsOf: after),
                   original.size == filtered.size, original.size.width > 0,
                   try Data(contentsOf: before) != Data(contentsOf: after) else {
-                throw FilterError.message("Imported masked photo has a visible tile or an invalid comparison")
+                throw FilterError.message("Imported masked photo lacks its filtered tile or a valid comparison")
             }
         }
         try checkpoint("checking photo navigation and momentary original")

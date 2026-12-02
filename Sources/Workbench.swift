@@ -35,7 +35,7 @@ import UniformTypeIdentifiers
             let priority: [WorkflowModel] = [.people(settings.profile), .adult, .exposedSkin]
             pendingWarmup = (priority + WorkflowModel.groups.flatMap { $0.1 }).filter { seen.insert($0).inserted }
         }
-        guard !busy, openPanel == nil, warmup == nil, let next = pendingWarmup?.first else { return }
+        guard !busy, FilePanels.active == 0, openPanel == nil, warmup == nil, let next = pendingWarmup?.first else { return }
         pendingWarmup?.removeFirst()
         warming = true
         let work = Task.detached(priority: .utility) { () -> String? in
@@ -60,11 +60,13 @@ import UniformTypeIdentifiers
     func exportDiagnostics() {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Filter-Only-diagnostics.jsonl"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        FilePanels.present(panel) { [self] response in
+        guard response == .OK, let url = panel.url else { return }
         Task {
             do { try await Task.detached(priority: .utility) { try ResourceLog.shared.export(to: url) }.value }
             catch { message = error.localizedDescription }
         }
+    }
     }
     var task: Task<Void,Never>?
     private var standaloneResults = [UUID]()
@@ -126,9 +128,7 @@ import UniformTypeIdentifiers
             if response == .OK { self.run(panel.urls.map { ($0, nil) }) }
             self.prepare()
         }
-        if let window = NSApp.keyWindow {
-            panel.beginSheetModal(for: window, completionHandler: complete)
-        } else { panel.begin(completionHandler: complete) }
+        FilePanels.present(panel,completion:complete)
     }
     func samples(compare: Bool = false) {
         do {
@@ -210,7 +210,8 @@ import UniformTypeIdentifiers
         let stem = URL(fileURLWithPath:result.summary.file).deletingPathExtension().lastPathComponent
         guard report || result.output != nil else { return }
         p.nameFieldStringValue = stem + (report ? "-report.json" : "-filtered." + (result.output?.pathExtension ?? "png"))
-        if p.runModal() == .OK, let url = p.url {
+        FilePanels.present(p) { [self] response in
+            guard response == .OK, let url = p.url else { return }
             do {
                 if report { try result.exportReport(to:url) }
                 else if let source = result.output {
@@ -338,6 +339,7 @@ struct Studio: View {
             Button("Image Classifier",systemImage:"photo.badge.magnifyingglass") { showClassifier = true }
             Button { showSettings = true } label: { Label("Filter settings",systemImage:"slider.horizontal.3") }
         }
+        .onReceive(NotificationCenter.default.publisher(for:FilePanels.closed)) { _ in model.prepare() }
         .sheet(isPresented:$showSettings) { Preferences(model:model) }
         .sheet(isPresented:$showClassifier) { VStack { ClassifierView(library:model.classifier); Button("Done") { showClassifier = false }.padding(.bottom) } }
         .sheet(isPresented:$showBench) { Comparison(model:model) }
@@ -355,6 +357,12 @@ struct Inspector: View {
         ScrollView {
             VStack(alignment:.leading,spacing:15) {
                 Text(result.summary.decision).font(.title2.bold()).foregroundStyle(result.summary.decision == "Failed" ? Color.orange : Color.primary)
+                if let metadata = result.summary.inputMetadata {
+                    DisclosureGroup("Original image metadata") {
+                        if let record = metadata.classification { Text(record.finderLabels.joined(separator:" · ")).textSelection(.enabled) }
+                        ScrollView { Text(pretty(metadata)).font(.caption.monospaced()).textSelection(.enabled) }.frame(maxHeight:180)
+                    }
+                }
                 Text(result.summary.reason).font(.callout).textSelection(.enabled)
                 if let expected = result.summary.expected { Text("Expected \(expected) · " + (expected == result.summary.decision ? "Match" : "Mismatch")).font(.callout.bold()) }
                 if let sample = model.referenceSample(for: result) {
@@ -561,7 +569,7 @@ struct Comparison: View {
             }
             if !model.bench.isEmpty { Button("Save comparison…") {
                 let p = NSSavePanel(); p.nameFieldStringValue = "filter-comparison.json"
-                if p.runModal() == .OK, let u = p.url { do { try pretty(model.bench).write(to:u,atomically:true,encoding:.utf8) } catch { model.message = error.localizedDescription } }
+                FilePanels.present(p) { response in guard response == .OK, let u = p.url else { return }; do { try pretty(model.bench).write(to:u,atomically:true,encoding:.utf8) } catch { model.message = error.localizedDescription } }
             } }; Spacer(); Button("Done") { dismiss() } }
         }.padding(24).frame(minWidth:650)
     }
@@ -589,7 +597,7 @@ struct TraceView: View {
             }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
             HStack { Button("Export full report…") {
                 let p = NSSavePanel(); p.nameFieldStringValue = result.summary.file + "-report.json"
-                if p.runModal() == .OK, let u = p.url { do { try result.exportReport(to:u) } catch { details = error.localizedDescription } }
+                FilePanels.present(p) { response in guard response == .OK, let u = p.url else { return }; do { try result.exportReport(to:u) } catch { details = error.localizedDescription } }
             }; Spacer(); Button("Done") { dismiss() } }
         }.padding(20).frame(width:650,height:510)
         .task(id:index) {

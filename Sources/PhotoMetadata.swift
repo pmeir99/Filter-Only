@@ -49,7 +49,33 @@ enum PhotoMetadata {
         let count = check.withUnsafeMutableBytes { getxattr(url.path, attribute, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) }
         guard count == data.count, check == data else { throw FilterError.message("File metadata could not be verified.") }
     }
-    static func classify(_ url: URL) throws -> Saved {
+    static func classify(_ url: URL, useSaved: Bool = false) throws -> Saved {
+        var answer: Result<Saved,Error>?, error: NSError?
+        NSFileCoordinator().coordinate(writingItemAt:url,options:[],error:&error) { file in
+            answer = Result {
+                let keys: Set<URLResourceKey> = [.isRegularFileKey,.isWritableKey,.isSymbolicLinkKey,.fileSizeKey,.contentModificationDateKey,.fileContentIdentifierKey]
+                let before = try file.resourceValues(forKeys:keys)
+                guard before.isRegularFile == true, before.isWritable == true, before.isSymbolicLink != true else { throw FilterError.message("The original is unavailable for writing.") }
+                let temp = file.deletingLastPathComponent().appendingPathComponent("." + UUID().uuidString).appendingPathExtension(file.pathExtension)
+                defer { try? FileManager.default.removeItem(at:temp) }
+                try FileManager.default.copyItem(at:file,to:temp)
+                let saved = useSaved ? try read(temp) : try classifyPrivate(temp)
+                let location = try VisibleMetadata.apply(saved.record,at:temp)
+                // Some container editors normalize custom XMP. Keep the complete model record recoverable.
+                try setAttribute(json(saved.record),url:temp)
+                let current = try URL(fileURLWithPath:file.path).resourceValues(forKeys:keys)
+                guard before.fileContentIdentifier == current.fileContentIdentifier, before.fileSize == current.fileSize,
+                      before.contentModificationDate == current.contentModificationDate else { throw FilterError.message("The original changed during classification.") }
+                try Task.checkCancellation()
+                _ = try FileManager.default.replaceItemAt(file,withItemAt:temp,options:.usingNewMetadataOnly)
+                return Saved(record:saved.record,location:location)
+            }
+        }
+        if let error { throw error }
+        guard let answer else { throw ScanFailure.unsupported }
+        return try answer.get()
+    }
+    private static func classifyPrivate(_ url: URL) throws -> Saved {
         var result: Result<Saved, Error>?, coordinationError: NSError?
         NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &coordinationError) { file in
             result = Result {

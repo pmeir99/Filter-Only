@@ -257,6 +257,7 @@ func pipeline(_ url: URL, settings: Settings, policy: Policy, expected: String? 
         try FileManager.default.createDirectory(at:originals,withIntermediateDirectories:false)
         let input = originals.appendingPathComponent(url.lastPathComponent)
         try job.time("Snapshot input") { try FileManager.default.copyItem(at: url, to: input) }
+        if !isMovieInput(url) { job.summary.inputMetadata = job.time("Read source metadata") { InputMetadata.capture(input) } }
         if let warmup {
             let t = clockMS(); await warmup.value
             job.summary.stages.append(Measurement(stage:"Wait for model warmup",ms:clockMS()-t))

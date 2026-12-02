@@ -83,7 +83,7 @@ extension Workbench {
                                                                 expected: item.expected,
                                                                 warmup: warmup, movieProgress: movie, overlapDetectors: false)
                                 try Task.checkCancellation()
-                                let preview = item.sample?.allowsGalleryPreview(result) == true ? galleryThumbnail(result.preview) : nil
+                                let preview = result.output != nil && (item.sample?.allowsGalleryPreview(result) ?? true) ? galleryThumbnail(result.preview) : nil
                                 return (index, .finished(result, preview))
                             } catch is CancellationError {
                                 return (index, .cancelled)
@@ -179,8 +179,7 @@ private struct GalleryCard: View {
                 } else if case let .filtering(movie?) = item.status {
                     MovieProgressBar(tracker: movie, compact: true).padding(10)
                 } else {
-                    Image(systemName: item.sample == nil || item.sample?.protectedFrameLabels?.contains(true) == true
-                          ? "eye.slash" : (isMovieInput(item.url) ? "film" : "photo"))
+                    Image(systemName: isMovieInput(item.url) ? "film" : "photo")
                         .font(.title2).foregroundStyle(.tertiary)
                 }
             }.frame(height: 108).clipped()
