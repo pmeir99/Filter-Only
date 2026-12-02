@@ -14,6 +14,7 @@ final class ResourceLog: @unchecked Sendable {
     private var helpers = [Int32: String]()
     private var previous = [Int32: (UInt64, Double)]()
     private var failure: String?
+    var isEnabled: Bool { lock.withLock { writer != nil } }
     var lastError: String? { lock.withLock { failure } }
     init(folder: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Filter Only/Diagnostics"), segmentBytes: Int = 10_000_000, segmentCount: Int = 100) {
         self.folder = folder; self.segmentBytes = segmentBytes; self.segmentCount = segmentCount

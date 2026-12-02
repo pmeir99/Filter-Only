@@ -36,10 +36,12 @@ extension Workbench {
         await warmup?.value
         let beforeCount = results.count
         try await Task.sleep(nanoseconds: 400_000_000)
+        let panelServices = PanelCPUReading()
         let wall = clockMS(), cpu = clock()
         try await Task.sleep(nanoseconds: 1_500_000_000)
         let panelCPU = 100 * Double(clock() - cpu) / Double(CLOCKS_PER_SEC) / ((clockMS() - wall) / 1000)
         try check(warmup == nil && !busy && results.count == beforeCount, "Filtering ran while browsing the picker")
+        let openServices = panelServices.changes()
         panel.cancel(nil)
         for _ in 0..<100 where openPanel != nil { try await Task.sleep(nanoseconds: 20_000_000) }
         try check(openPanel == nil && !busy && results.count == beforeCount, "Cancelling the picker started an import")
@@ -51,11 +53,13 @@ extension Workbench {
         let savePanel = NSSavePanel()
         FilePanels.present(savePanel) { _ in }
         try await Task.sleep(nanoseconds:400_000_000)
+        let saveServices = PanelCPUReading()
         let saveStart = clockMS(), saveCPU = clock()
         try await Task.sleep(nanoseconds:1_500_000_000)
         let savePercent = 100000*Double(clock()-saveCPU)/Double(CLOCKS_PER_SEC)/(clockMS()-saveStart)
+        let saveMeasurements = saveServices.changes()
         savePanel.cancel(nil)
-        try pretty(["idle":idlePercent,"open":panelCPU,"save":savePercent]).write(to:directory.appendingPathComponent("panel-cpu.json"),atomically:true,encoding:.utf8)
+        try pretty(["idle":["app":idlePercent],"open":openServices.merging(["app":panelCPU]) { _,new in new },"save":saveMeasurements.merging(["app":savePercent]) { _,new in new }]).write(to:directory.appendingPathComponent("panel-cpu.json"),atomically:true,encoding:.utf8)
         try checkpoint("checking clipboard imports and wall-time accounting")
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

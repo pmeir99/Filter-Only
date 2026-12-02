@@ -28,3 +28,27 @@ int filterCounters(int pid, FilterCounters *o) {
     }
     return 1;
 }
+
+#include <stdlib.h>
+#include <string.h>
+// Snapshot only the Apple panel and thumbnail services. Paths never leave this function.
+int filterPanelProcesses(PanelProcessCPU *rows, int capacity) {
+    int limit = proc_listallpids(NULL,0) + 128;
+    if (limit <= 128) return 0;
+    pid_t *pids = calloc(limit,sizeof(pid_t));
+    if (!pids) return 0;
+    int count = proc_listallpids(pids,limit*sizeof(pid_t)), written = 0;
+    for (int i = 0; i < count && i < limit && written < capacity; i++) {
+        char path[PROC_PIDPATHINFO_MAXSIZE] = {0};
+        if (proc_pidpath(pids[i],path,sizeof(path)) <= 0) continue;
+        const char *name = strrchr(path,'/');
+        if (!name || strncmp(path,"/System/",8)) continue;
+        int category = strcasestr(name,"openAndSavePanel") ? 1 :
+            (strcasestr(name,"quicklook") || strcasestr(name,"thumbnail")) ? 2 : 0;
+        FilterCounters c = {0};
+        if (!category || !filterCounters(pids[i],&c)) continue;
+        rows[written++] = (PanelProcessCPU){pids[i],category,c.userNs+c.systemNs};
+    }
+    free(pids);
+    return written;
+}

@@ -6,3 +6,5 @@ typedef struct {
 } FilterCounters;
 int filterCounters(int pid, FilterCounters *out);
 int animeWindows(const uint8_t *gray,int width,int height,int *xy,int capacity);
+typedef struct { int pid, category; uint64_t cpuNs; } PanelProcessCPU;
+int filterPanelProcesses(PanelProcessCPU *rows, int capacity);
