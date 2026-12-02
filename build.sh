@@ -2,11 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 [[ "$(uname -sm)" == "Darwin arm64" ]] || { echo "An Apple silicon Mac is required." >&2; exit 1; }
-# Build Liquid Glass for macOS 26 while preserving the legacy runtime fallback.
+# Build Liquid Glass for macOS 27 on Apple silicon.
 sdk_supports_glass() {
   local sdk
   sdk=$(xcrun --sdk macosx --show-sdk-version 2>/dev/null) || return 1
-  [[ ${sdk%%.*} =~ ^[0-9]+$ ]] && (( ${sdk%%.*} >= 26 ))
+  [[ ${sdk%%.*} =~ ^[0-9]+$ ]] && (( ${sdk%%.*} >= 27 ))
 }
 if ! sdk_supports_glass; then
   for xcode in /Applications/Xcode*.app; do
@@ -15,8 +15,8 @@ if ! sdk_supports_glass; then
     sdk_supports_glass && break
   done
 fi
-sdk_supports_glass || { echo "Building Filter Only requires the macOS 26 SDK or newer." >&2; exit 1; }
-export MACOSX_DEPLOYMENT_TARGET=14.0
+sdk_supports_glass || { echo "Building Filter Only requires the macOS 27 SDK or newer." >&2; exit 1; }
+export MACOSX_DEPLOYMENT_TARGET=27.0
 build=.build
 cache="$build/assets"
 app="dist/Filter Only.app"
@@ -30,12 +30,20 @@ mkdir -p "$contents/MacOS" "$contents/Helpers" "$resources"
 python3 Tools/fetch.py "$cache"
 python3 Tools/router.py "$cache" "$stage" "$resources"
 xcrun coremlcompiler compile "$stage/RouterImage.mlpackage" "$resources"
+python3 Tools/router.py "$cache" "$stage" "$resources" classifier
+xcrun coremlcompiler compile "$stage/ClassifierImage.mlpackage" "$resources"
 python3 Tools/anime_model.py "$cache/animeface.xml" "$stage/AnimeWeights.h"
-xcrun clang -O2 -I"$stage" -c Instrumentation/Anime.c -o "$stage/Anime.o"
-xcrun clang -O2 -c Instrumentation/Counters.c -o "$stage/Counters.o"
-xcrun swiftc -O -whole-module-optimization -swift-version 5 -import-objc-header Instrumentation/Counters.h "$stage/Counters.o" "$stage/Anime.o" Sources/*.swift Sources/Reference/*.swift -o "$contents/MacOS/FilterOnly"
-xcrun swiftc -O -parse-as-library Helpers/Replace.swift -o "$contents/Helpers/replace"
-bash Tools/build-ffmpeg.sh "$cache/ffmpeg-9.1.tar.xz" "$cache/dav1d-1.5.4.tar.xz" "$contents/Helpers/ffmpeg"
+xcrun clang -target arm64-apple-macos27.0 -O2 -I"$stage" -c Instrumentation/Anime.c -o "$stage/Anime.o"
+xcrun clang -target arm64-apple-macos27.0 -O2 -c Instrumentation/Counters.c -o "$stage/Counters.o"
+xcrun swiftc -target arm64-apple-macos27.0 -O -whole-module-optimization -swift-version 5 -import-objc-header Instrumentation/Counters.h "$stage/Counters.o" "$stage/Anime.o" Sources/*.swift Sources/Reference/*.swift -o "$contents/MacOS/FilterOnly"
+xcrun swiftc -target arm64-apple-macos27.0 -O -parse-as-library Helpers/Replace.swift -o "$contents/Helpers/replace"
+codec="$build/codec/ffmpeg"
+if [[ ! -x "$codec" ]]; then
+  mkdir -p "$build/codec"
+  bash Tools/build-ffmpeg.sh "$cache/ffmpeg-9.1.tar.xz" "$cache/dav1d-1.5.4.tar.xz" "$stage/ffmpeg"
+  mv "$stage/ffmpeg" "$codec"
+fi
+install -m 755 "$codec" "$contents/Helpers/ffmpeg"
 for name in yolo26{n,s,m,l,x}-seg; do
   unzip -oq "$cache/$name.zip" -d "$stage/$name"
   xcrun coremlcompiler compile "$stage/$name/$name.mlpackage" "$resources"

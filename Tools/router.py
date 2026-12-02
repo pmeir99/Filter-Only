@@ -8,19 +8,34 @@ from pathlib import Path
 import coremltools as ct
 import numpy as np
 
-cache, stage, resources = map(Path, sys.argv[1:])
+cache, stage, resources = map(Path, sys.argv[1:4])
+classifier = len(sys.argv) > 4
 prompts = {
     "photo": ["a natural photograph", "a realistic photograph of a scene"],
     "drawing": ["a hand drawn anime illustration", "a flat color cartoon or comic book drawing"],
     "texture": ["a mosaic made from many small tiles", "a halftone portrait made of printed dots"],
     "pixel": ["pixel art made of square pixels", "a low resolution pixel art video game sprite"],
 }
+if classifier:
+    prompts = {
+        "Photograph": ["a realistic photograph taken with a camera", "a photographic scene in natural light"],
+        "Cartoon": ["a colorful cartoon illustration", "a western cartoon character with flat colors"],
+        "Anime": ["a frame from japanese anime", "an anime or manga illustration"],
+        "Mosaic": ["a mosaic made of small tiles", "a portrait assembled from small repeating objects"],
+        "Drawing": ["a finished ink drawing", "a hand drawn illustration in pen"],
+        "Painting": ["an oil painting on canvas", "a watercolor painting with visible brush strokes"],
+        "Sketch": ["a rough pencil sketch", "a graphite line sketch on paper"],
+        "Pixel art": ["pixel art made of square pixels", "a retro pixel art sprite"],
+        "3D render": ["a three dimensional computer rendering", "a scene from a three dimensional animated film"],
+        "Graphic": ["a diagram with text and symbols", "a screenshot of a computer interface"]
+    }
+name = "Classifier" if classifier else "Router"
 for kind in ("text", "image"):
-    package = stage / ("Router" + kind.title() + ".mlpackage")
+    package = stage / (name + kind.title() + ".mlpackage")
     root = package / "Data/com.apple.CoreML"
     (root / "weights").mkdir(parents=True)
     for dst in (package / "Manifest.json", root / "model.mlmodel", root / "weights/weight.bin"):
-        shutil.copyfile(cache / f"router-{kind}-{dst.name}", dst)
+        shutil.copyfile(cache / f"{name.lower()}-{kind}-{dst.name}", dst)
 
 # The fixed prompts contain lowercase ASCII words only. Standard CLIP BPE IDs.
 lines = gzip.open(cache / "router-bpe.gz", "rt").read().splitlines()[1:49152-256-2+1]
@@ -54,7 +69,7 @@ def tokenize(sentence):
     ids.append(49407)
     return ids
 
-encoder = ct.models.MLModel(str(stage / "RouterText.mlpackage"))
+encoder = ct.models.MLModel(str(stage / (name+"Text.mlpackage")))
 shape = tuple(encoder.get_spec().description.input[0].type.multiArrayType.shape)
 rows = []
 for route, texts in prompts.items():
@@ -66,4 +81,4 @@ for route, texts in prompts.items():
         v /= np.linalg.norm(v)
         assert len(v) == 512 and np.isfinite(v).all()
         rows.append(dict(route=route, prompt=prompt, vector=v.tolist()))
-(resources / "RouterPrompts.json").write_text(json.dumps(rows, separators=(",", ":")))
+(resources / (name+"Prompts.json")).write_text(json.dumps(rows, separators=(",", ":")))

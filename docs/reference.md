@@ -38,6 +38,8 @@ This reference is generated from the build and configuration files.
 
 | Build input | SHA-256 |
 | --- | --- |
+| [classifier-image-model.mlmodel](https://huggingface.co/apple/coreml-mobileclip/resolve/3e0a7bfb9fe83da8a3efaa3fd8f7df24214bb947/mobileclip_blt_image.mlpackage/Data/com.apple.CoreML/model.mlmodel) | `3acaec5c9eca2f27b7dc6d3bffb19cbb94d34e97cdd8aec70987e4ae7de09fae` |
+| [classifier-text-model.mlmodel](https://huggingface.co/apple/coreml-mobileclip/resolve/3e0a7bfb9fe83da8a3efaa3fd8f7df24214bb947/mobileclip_blt_text.mlpackage/Data/com.apple.CoreML/model.mlmodel) | `8a96162d32dcf3ba80c313d6126152a1f70e102a64547e4c8d1f69ce7f9b2384` |
 | [router-image-model.mlmodel](https://huggingface.co/apple/coreml-mobileclip/resolve/3e0a7bfb9fe83da8a3efaa3fd8f7df24214bb947/mobileclip_s0_image.mlpackage/Data/com.apple.CoreML/model.mlmodel) | `2c1afa132c41c6535817cc67894bd7484bc2cbd084ed5e2f12b24f611af17591` |
 | [router-text-model.mlmodel](https://huggingface.co/apple/coreml-mobileclip/resolve/3e0a7bfb9fe83da8a3efaa3fd8f7df24214bb947/mobileclip_s0_text.mlpackage/Data/com.apple.CoreML/model.mlmodel) | `81eba836ff4dbc8ae021d70006288b533ba7eed3c2973d245b0d5ea047305bfd` |
 | [DeepLabV3FP16.mlmodel](https://ml-assets.apple.com/coreml/models/Image/ImageSegmentation/DeepLabV3/DeepLabV3FP16.mlmodel) | `6c2c8cbe1c2d765f231408458b8c273976039ae04a05b112d748fc21cb3bfe95` |
@@ -54,4 +56,4 @@ This reference is generated from the build and configuration files.
 
 ## Apple silicon build runners
 
-self-hosted.
+self-hosted, macOS, ARM64.

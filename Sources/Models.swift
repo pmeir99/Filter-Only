@@ -346,8 +346,8 @@ func maskComponents(_ buffer: CVPixelBuffer, label: String, trace: ScanTimings) 
     return components(values, width: w, height: h, seed: 0.85, edge: 0.50, minimum: 8, label: label, trace: trace)
 }
 
-func styleEmbedding(_ image: CGImage) throws -> [Float] {
-    let (output, _) = try predict(image, name: "RouterImage", edge: 256, letterbox: false)
+func styleEmbedding(_ image: CGImage, classifier: Bool = false) throws -> [Float] {
+    let (output, _) = try predict(image, name: classifier ? "ClassifierImage" : "RouterImage", edge: classifier ? 224 : 256, letterbox: false)
     guard let array = output.featureValue(for: "final_emb_1")?.multiArrayValue, array.count == 512 else {
         throw FilterError.message("Unexpected MobileCLIP embedding.")
     }

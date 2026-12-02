@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 @MainActor final class Workbench: ObservableObject {
     @Published var results = [ResultFile]()
     @Published var gallery = [GalleryItem]()
+    let classifier = ClassifierLibrary()
     let galleryID = UUID()
     @Published var activeMovie: MovieProgress?
     @Published var selected: UUID?
@@ -226,15 +227,19 @@ import UniformTypeIdentifiers
         let sample = referenceSample(for: result)
         run([(result.input,sample?.expected(settings))], recordStandalone: false)
     }
-    func checkConfig(quiet: Bool = false) {
-        Task { do { let status = try await Policy.refresh(); if !quiet { message = status } }
-               catch { if !quiet { message = error.localizedDescription } } }
+    @Published var configurationStatus = ""
+    @Published var versionStatus = ""
+    func checkConfig(quiet: Bool = false, inline: Bool = false) {
+        if inline { configurationStatus = "Checking…" }
+        Task { do { let status = try await Policy.refresh(); if inline { configurationStatus = status } else if !quiet { message = status } }
+               catch { if inline { configurationStatus = error.localizedDescription } else if !quiet { message = error.localizedDescription } } }
     }
-    func checkApp() {
+    func checkApp(inline: Bool = false) {
+        if inline { versionStatus = "Checking…" }
         updating = true
         Task { defer { updating = false }
-            do { release = try await Updates.check(); if release == nil { message = "Filter Only is up to date." } }
-            catch { message = error.localizedDescription }
+            do { release = try await Updates.check(); if release == nil { if inline { versionStatus = "Filter Only is up to date." } else { message = "Filter Only is up to date." } } else if inline { versionStatus = "Update available." } }
+            catch { if inline { versionStatus = error.localizedDescription } else { message = error.localizedDescription } }
         }
     }
     func install(_ candidate: GitRelease) {
@@ -248,6 +253,7 @@ struct Studio: View {
     @ObservedObject var model: Workbench
     @State private var showSettings = false
     @State private var showBench = false
+    @State private var showClassifier = false
     @State private var dragging = false
     @State private var columns: NavigationSplitViewVisibility = .detailOnly
     var body: some View {
@@ -329,9 +335,11 @@ struct Studio: View {
                 Button("Compare filters on samples") { model.samples(compare:true); showBench = true }.disabled(model.busy)
                 if !model.bench.isEmpty { Button("View comparison") { showBench = true } }
             } label: { Label("Sample tests",systemImage:"square.stack.3d.up") }
+            Button("Image Classifier",systemImage:"photo.badge.magnifyingglass") { showClassifier = true }
             Button { showSettings = true } label: { Label("Filter settings",systemImage:"slider.horizontal.3") }
         }
         .sheet(isPresented:$showSettings) { Preferences(model:model) }
+        .sheet(isPresented:$showClassifier) { VStack { ClassifierView(library:model.classifier); Button("Done") { showClassifier = false }.padding(.bottom) } }
         .sheet(isPresented:$showBench) { Comparison(model:model) }
         .alert("Filter Only",isPresented:Binding(get:{model.message != nil},set:{if !$0 { model.message = nil }})) { Button("OK") {} } message:{Text(model.message ?? "")}
         .alert("Install \(model.release?.tag_name ?? "")?",isPresented:Binding(get:{model.release != nil},set:{if !$0 { model.release = nil }}),presenting:model.release) { candidate in
@@ -444,13 +452,16 @@ struct Preferences: View {
                         }
                     }
                     if !credentialStatus.isEmpty { Text(credentialStatus).font(.caption) }
+                    if !model.configurationStatus.isEmpty { LabeledContent("Configuration",value:model.configurationStatus) }
+                    if !model.versionStatus.isEmpty { LabeledContent("App version",value:model.versionStatus) }
                     Toggle("Check configuration at launch",isOn:$model.autoConfig)
-                    HStack { Button("Refresh configuration") { dismiss(); model.checkConfig() }; Button("Check app version…") { dismiss(); model.checkApp() }.disabled(model.updating || model.busy) }
+                    HStack { Button("Refresh configuration") { model.checkConfig(inline:true) }; Button("Check app version…") { model.checkApp(inline:true) }.disabled(model.updating || model.busy) }
                 }
                 }
             }.formStyle(.grouped)
             HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }.padding([.horizontal,.bottom])
-        }.frame(width:520,height:550).onDisappear { model.prepare() }
+        }.onChange(of: model.release?.tag_name) { _, tag in if tag != nil { dismiss() } }
+        .frame(width:520,height:550).onDisappear { model.prepare() }
     }
 }
 struct FilterControls: View {

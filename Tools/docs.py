@@ -14,8 +14,8 @@ def read(name):
 policy = read("Configuration/filter.json")
 media = read("Resources/media.json")
 assets = read("Tools/assets.json")
-runner_source = (root / ".github/scripts/race.cjs").read_text()
-labels = re.search(r"const labels = \[([^\]]+)\]", runner_source).group(1)
+runner_source = (root / ".github/workflows/build.yml").read_text()
+labels = re.search(r"runs-on: \[([^\]]+)\]", runner_source).group(1)
 lines = ["# Filter Only reference", "", "This reference is generated from the build and configuration files.", "",
          "## Supported media", "", "| Input | Behavior |", "| --- | --- |",
          *[f"| {k} | {v} |" for k,v in media.items()], "", "## Configuration", "",
@@ -24,7 +24,7 @@ lines = ["# Filter Only reference", "", "This reference is generated from the bu
 for name, (url, sha) in assets.items():
     if name.endswith((".mlmodel", ".tflite", ".onnx", "-seg.zip")) or name == "adult-mobilenet.zip":
         lines.append(f"| [{name}]({url}) | `{sha}` |")
-lines += ["", "## Apple silicon build runners", "", ", ".join(re.findall(r"'([\w-]+)'", labels)) + ".", ""]
+lines += ["", "## Apple silicon build runners", "", labels + ".", ""]
 text = "\n".join(lines)
 path = root/"docs/reference.md"
 p = argparse.ArgumentParser()

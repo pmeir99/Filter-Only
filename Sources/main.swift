@@ -43,6 +43,7 @@ func verifyBundle(_ output: URL) async throws {
     defer { try? FileManager.default.removeItem(at:workRoot) }
     try await verifyDiagnosticLog(output)
     let all = try Sample.all(), policy = try Policy.current()
+    try verifyPhotoMetadata(all)
     var reports = [Summary](), comparisons = [BenchRow](), faults = [String]()
     for s in all {
         let r = try await pipeline(s.url,settings:Settings(),policy:policy,expected:s.expected(Settings()))
