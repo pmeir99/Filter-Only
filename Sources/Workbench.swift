@@ -250,14 +250,34 @@ import UniformTypeIdentifiers
 }
 
 private func elapsed(_ ms: Double) -> String { ms.formatted(.number.precision(.fractionLength(1))) + " ms" }
+private enum StudioSection: String, CaseIterable { case filter = "Filter", classify = "Classify", diagnose = "Diagnose", settings = "Settings" }
 struct Studio: View {
     @ObservedObject var model: Workbench
-    @State private var showSettings = false
+    @State private var section = StudioSection.filter
+    @StateObject private var diagnosis = Diagnosis()
     @State private var showBench = false
-    @State private var showClassifier = false
     @State private var dragging = false
     @State private var columns: NavigationSplitViewVisibility = .detailOnly
     var body: some View {
+        VStack(spacing: 0) {
+            SettingsTabs(items: StudioSection.allCases, selection: $section, accessibilityTitle: "Workbench sections")
+                .frame(maxWidth: 540).padding(8)
+            Divider()
+            switch section {
+            case .filter: filterWorkspace
+            case .classify: ClassifierView(library: model.classifier)
+            case .diagnose: DiagnosisView(run: diagnosis, settings: model.settings)
+            case .settings: Preferences(model: model, embedded: true)
+            }
+        }.frame(minWidth: 870, minHeight: 590)
+        .onReceive(NotificationCenter.default.publisher(for:FilePanels.closed)) { _ in model.prepare() }
+        .sheet(isPresented:$showBench) { Comparison(model:model) }
+        .alert("Filter Only",isPresented:Binding(get:{model.message != nil},set:{if !$0 { model.message = nil }})) { Button("OK") {} } message:{Text(model.message ?? "")}
+        .alert("Install \(model.release?.tag_name ?? "")?",isPresented:Binding(get:{model.release != nil},set:{if !$0 { model.release = nil }}),presenting:model.release) { candidate in
+            Button("Download and restart") { model.install(candidate) }; Button("Cancel",role:.cancel) {}
+        } message:{ _ in Text("The verified GitHub build will replace this copy and reopen Filter Only.") }
+    }
+    private var filterWorkspace: some View {
         NavigationSplitView(columnVisibility: $columns) {
             List(selection:$model.selected) {
                 if !model.gallery.isEmpty {
@@ -336,17 +356,7 @@ struct Studio: View {
                 Button("Compare filters on samples") { model.samples(compare:true); showBench = true }.disabled(model.busy)
                 if !model.bench.isEmpty { Button("View comparison") { showBench = true } }
             } label: { Label("Sample tests",systemImage:"square.stack.3d.up") }
-            Button("Image Classifier",systemImage:"photo.badge.magnifyingglass") { showClassifier = true }
-            Button { showSettings = true } label: { Label("Filter settings",systemImage:"slider.horizontal.3") }
         }
-        .onReceive(NotificationCenter.default.publisher(for:FilePanels.closed)) { _ in model.prepare() }
-        .sheet(isPresented:$showSettings) { Preferences(model:model) }
-        .sheet(isPresented:$showClassifier) { VStack { ClassifierView(library:model.classifier); Button("Done") { showClassifier = false }.padding(.bottom) } }
-        .sheet(isPresented:$showBench) { Comparison(model:model) }
-        .alert("Filter Only",isPresented:Binding(get:{model.message != nil},set:{if !$0 { model.message = nil }})) { Button("OK") {} } message:{Text(model.message ?? "")}
-        .alert("Install \(model.release?.tag_name ?? "")?",isPresented:Binding(get:{model.release != nil},set:{if !$0 { model.release = nil }}),presenting:model.release) { candidate in
-            Button("Download and restart") { model.install(candidate) }; Button("Cancel",role:.cancel) {}
-        } message:{ _ in Text("The verified GitHub build will replace this copy and reopen Filter Only.") }
     }
 }
 
@@ -425,6 +435,7 @@ struct Inspector: View {
 }
 struct Preferences: View {
     @ObservedObject var model: Workbench; @Environment(\.dismiss) var dismiss
+    var embedded = false
     private enum Pane: String, CaseIterable { case filters = "Filters", video = "Video Filters (Beta)", updates = "Updates", diagnostics = "Diagnostics" }
     @State private var pane = Pane.filters
     @State private var credential = ""
@@ -467,9 +478,9 @@ struct Preferences: View {
                 }
                 }
             }.formStyle(.grouped)
-            HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }.padding([.horizontal,.bottom])
-        }.onChange(of: model.release?.tag_name) { _, tag in if tag != nil { dismiss() } }
-        .frame(width:520,height:550).onDisappear { model.prepare() }
+            if !embedded { HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }.padding([.horizontal,.bottom]) }
+        }.onChange(of: model.release?.tag_name) { _, tag in if !embedded && tag != nil { dismiss() } }
+        .frame(minWidth:520, maxWidth: embedded ? .infinity : 520, minHeight:500, maxHeight: embedded ? .infinity : 550).onDisappear { model.prepare() }
     }
 }
 struct FilterControls: View {

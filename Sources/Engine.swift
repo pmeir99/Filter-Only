@@ -46,7 +46,7 @@ struct ResultFile: Identifiable {
         else { try FileManager.default.moveItem(at: staging, to: url) }
     }
 }
-let workRoot = FileManager.default.temporaryDirectory.appendingPathComponent("FilterOnly-" + UUID().uuidString)
+let workRoot = SessionStorage.directory
 
 final class Job {
     let folder: URL

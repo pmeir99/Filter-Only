@@ -18,7 +18,7 @@ fi
 sdk_supports_glass || { echo "Building Filter Only requires the macOS 27 SDK or newer." >&2; exit 1; }
 export MACOSX_DEPLOYMENT_TARGET=27.0
 build=.build
-cache="$build/assets"
+cache="${FILTER_ASSET_CACHE:-$build/assets}"
 app="dist/Filter Only.app"
 contents="$app/Contents"
 resources="$contents/Resources"

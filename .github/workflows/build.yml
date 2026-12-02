@@ -36,10 +36,12 @@ jobs:
           uv python install 3.12
           uv venv --clear --seed --python 3.12 "$RUNNER_TEMP/filter-python"
           echo "$RUNNER_TEMP/filter-python/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, Node 24
-        with:
-          path: .build/assets
-          key: filter-assets-${{ hashFiles('Tools/assets.json') }}
+      - name: Locate verified model cache on this Mac
+        run: |
+          cache="$HOME/Library/Caches/Filter Only Runner/Assets"
+          mkdir -p "$cache"
+          echo "FILTER_ASSET_CACHE=$cache" >> "$GITHUB_ENV"
+          echo "FILTER_TEST_FIXTURES=$cache" >> "$GITHUB_ENV"
       - name: Check target toolchain
         id: target
         shell: bash
@@ -70,6 +72,9 @@ jobs:
           mkdir -p dist/diagnostics
           exec > >(tee dist/diagnostics/mac-build.log) 2>&1
           export PATH="$RUNNER_TEMP/filter-python/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"
+          xcodebuild -version
+          xcrun swiftc --version
+          python3 --version
           xcrun --sdk macosx --show-sdk-version
           uv pip install --python "$RUNNER_TEMP/filter-python/bin/python3" -r Tools/requirements.txt
           xcrun swiftc -O -parse-as-library Sources/Reference/PersonMask.swift Tests/person_regions.swift -o "$RUNNER_TEMP/regions"
@@ -86,7 +91,6 @@ jobs:
       - name: Verify media outputs and signed updates
         env:
           GH_TOKEN: ${{ github.token }}
-          FILTER_TEST_FIXTURES: ${{ github.workspace }}/.build/assets
         run: |
           set -euo pipefail
           app="$RUNNER_TEMP/Relocated Filter/Filter Only.app"

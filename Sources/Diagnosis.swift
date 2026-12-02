@@ -1,0 +1,191 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+private struct Trial {
+    let name: String
+    let settings: Settings
+
+    static func matrix(_ base: Settings) -> [Trial] {
+        var tests = [Trial]()
+        for model in WorkflowModel.groups.flatMap({ $0.1 }) {
+            var settings = base
+            settings.workflowModel = model
+            settings.automaticRouting = false
+            tests.append(Trial(name: model.label, settings: settings))
+        }
+        // Exercise each render treatment and target under automatic routing.
+        for target in Target.allCases {
+            for shape in Shape.allCases {
+                for style in Style.allCases {
+                    var settings = base
+                    settings.workflowModel = nil
+                    settings.automaticRouting = true
+                    settings.target = target
+                    settings.shape = shape
+                    settings.style = style
+                    settings.personDetails = true
+                    tests.append(Trial(name: ["Auto",target.rawValue,shape.rawValue,style.rawValue].joined(separator: " · "), settings: settings))
+                }
+            }
+        }
+        return tests
+    }
+}
+
+private struct TrialReport: Encodable {
+    let configuration: String
+    let summary: Summary
+    let frame: FrameRecord?
+    let agreement: [String:Bool]
+
+    init(_ trial: Trial, _ result: ResultFile, _ reference: ClassifierRecord) {
+        configuration = trial.name
+        summary = result.summary
+        frame = result.firstFrame
+        var scores = [String:Bool]()
+        if let frame, summary.decision != "Failed" {
+            if let adult = frame.adult { scores["NSFW"] = adult.blocksFrame == reference.nsfw }
+            if frame.adult?.blocksFrame != true {
+                if let people = frame.personDetails, frame.personDetailsError == nil {
+                    scores["Person count"] = people.count == reference.personCount
+                    for (key,field) in [("Age groups",\PersonDetail.ageGroup),("Presentations",\PersonDetail.presentation)] {
+                        let expected = reference.people.map { $0[keyPath:field] }.sorted()
+                        if !expected.isEmpty && expected.count == reference.personCount && !expected.contains("Unknown") {
+                            scores[key] = expected == people.map { $0[keyPath:field] }.sorted()
+                        }
+                    }
+                }
+                switch trial.settings.workflowModel {
+                case .people(_), .deepLab, .visionBodies, .objectBoxes:
+                    scores["Person presence"] = (summary.maskedFrames > 0) == (reference.personCount > 0)
+                default: break
+                }
+            }
+        }
+        agreement = scores
+    }
+}
+
+private struct TrialTotals: Codable {
+    var completed = 0, failed = 0, totalMS = 0.0
+    var agreements = [String:Int](), comparisons = [String:Int]()
+    mutating func add(_ result: TrialReport) {
+        if result.summary.decision == "Failed" { failed += 1; return }
+        completed += 1
+        totalMS += result.summary.totalMS
+        for (field, match) in result.agreement {
+            comparisons[field,default:0] += 1
+            agreements[field,default:0] += match ? 1 : 0
+        }
+    }
+}
+
+@MainActor final class Diagnosis: ObservableObject {
+    @Published var files = [URL]()
+    @Published var progress = ""
+    @Published var output: URL?
+    @Published var busy = false
+    private var worker: Task<Void,Never>?
+    func choose() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = true
+        FilePanels.present(panel) { response in
+            if response == .OK { self.files = panel.urls; self.progress = ""; self.output = nil }
+        }
+    }
+    func cancel() { worker?.cancel() }
+    func start(_ settings: Settings) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Save reports here"
+        FilePanels.present(panel) { response in
+            guard response == .OK, let parent = panel.url else { return }
+            let folder = parent.appendingPathComponent("Filter Only Diagnosis " + UUID().uuidString)
+            let files = self.files
+            self.busy = true
+            self.progress = "Preparing reports…"
+            self.worker = Task {
+                defer { self.busy = false; self.worker = nil }
+                do {
+                    let issues = try await Self.measure(files, settings, folder) { status in
+                        await MainActor.run { self.progress = status; self.output = folder }
+                    }
+                    self.progress = "Finished · \(files.count) images · \(issues) issues"
+                } catch is CancellationError { self.progress = "Canceled · completed reports saved" }
+                catch { self.progress = error.localizedDescription }
+            }
+        }
+    }
+
+    private nonisolated static func measure(_ files: [URL], _ settings: Settings, _ output: URL,
+                                    status: (String) async -> Void) async throws -> Int {
+        let fm = FileManager.default, policy = try Policy.current(), tests = Trial.matrix(settings)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
+        func save<T:Encodable>(_ value: T, _ file: URL) throws {
+            try encoder.encode(value).write(to: file, options: .atomic)
+        }
+        try fm.createDirectory(at: output, withIntermediateDirectories: false)
+        var totals = [String:[String:TrialTotals]](), issues = 0
+        for (index,url) in files.enumerated() {
+            try Task.checkCancellation()
+            let folder = output.appendingPathComponent("\(index+1)-" + url.lastPathComponent)
+            try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+            await status("Reading " + url.lastPathComponent)
+            let reference: ClassifierRecord
+            do { reference = try PhotoMetadata.read(url).record }
+            catch {
+                try save(["input":url.lastPathComponent,"error":error.localizedDescription],folder.appendingPathComponent("error.json"))
+                issues += 1
+                continue
+            }
+            try save(reference,folder.appendingPathComponent("classification.json"))
+            for (i,test) in tests.enumerated() {
+                try Task.checkCancellation()
+                await status("\(index+1)/\(files.count) · \(url.lastPathComponent) · \(i+1)/\(tests.count) · " + test.name)
+                let file = folder.appendingPathComponent(String(format:"test-%03d.json",i+1))
+                let result: ResultFile
+                do { result = try await pipeline(url,settings:test.settings,policy:policy) }
+                catch is CancellationError { throw CancellationError() }
+                catch {
+                    try save(["configuration":test.name,"error":error.localizedDescription], file)
+                    totals[reference.style,default:[:]][test.name,default:TrialTotals()].failed += 1
+                    issues += 1
+                    continue
+                }
+                defer { try? fm.removeItem(at:result.log.deletingLastPathComponent()) }
+                let report = TrialReport(test,result,reference)
+                try save(report,file)
+                totals[reference.style,default:[:]][test.name,default:TrialTotals()].add(report)
+                if result.summary.decision == "Failed" { issues += 1 }
+                try save(totals,output.appendingPathComponent("comparison-by-image-type.json"))
+            }
+        }
+        return issues
+    }
+}
+
+struct DiagnosisView: View {
+    @ObservedObject var run: Diagnosis
+    let settings: Settings
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Diagnose").font(.largeTitle.bold())
+            Text("Compare every detector and mask treatment against the classification stored in each photo.")
+            HStack {
+                Button("Choose images…") { run.choose() }.disabled(run.busy)
+                Text("\(run.files.count) selected · \(Trial.matrix(settings).count) configurations per image").foregroundStyle(.secondary)
+            }
+            List(run.files,id:\.self) { Text($0.lastPathComponent) }
+            HStack {
+                if run.busy { ProgressView().controlSize(.small); Button("Cancel") { run.cancel() } }
+                else { Button("Run and save reports…") { run.start(settings) }.buttonStyle(.borderedProminent).disabled(run.files.isEmpty) }
+                if let output = run.output { Button("Show reports in Finder") { NSWorkspace.shared.open(output) } }
+            }
+            Text(run.progress).font(.callout).textSelection(.enabled)
+        }.padding(24)
+    }
+}

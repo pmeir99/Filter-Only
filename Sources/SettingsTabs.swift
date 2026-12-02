@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsTabs<Tab: RawRepresentable & Hashable>: View where Tab.RawValue == String {
     let items: [Tab]
     @Binding var selection: Tab
+    var accessibilityTitle = "Settings sections"
     @FocusState private var focused: Tab?
     @Namespace private var indicator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -11,7 +12,7 @@ struct SettingsTabs<Tab: RawRepresentable & Hashable>: View where Tab.RawValue =
     var body: some View {
         surface
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Settings sections")
+            .accessibilityLabel(accessibilityTitle)
             .onMoveCommand { direction in
                 guard let focused, let index = items.firstIndex(of: focused) else { return }
                 let next: Int

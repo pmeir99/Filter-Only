@@ -7,6 +7,7 @@ import ImageIO
 final class StudioDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps:true)
+        DispatchQueue.global(qos: .utility).async { SessionStorage.cleanLegacyUpdates() }
         let a = CommandLine.arguments
         if a.count == 3, a[1] == "--updated", let id = UUID(uuidString:a[2]),
            (try? Policy.current()) != nil, (try? Sample.all()) != nil {
@@ -131,8 +132,8 @@ if args.count == 3 && args[1] == "--verify-released" {
             guard let release = try await Updates.latest(), release.tag_name == args[2] else { throw FilterError.message("Unexpected latest private release.") }
             try FileManager.default.createDirectory(at: workRoot, withIntermediateDirectories: true)
             _ = try await Updates.stageVerified(release, in: workRoot)
-            exit(0)
         } catch { FileHandle.standardError.write(Data(error.localizedDescription.utf8)); exit(1) }
+        exit(0)
     }
     dispatchMain()
 } else if args.count == 5 && args[1] == "--verify-local-update" {
