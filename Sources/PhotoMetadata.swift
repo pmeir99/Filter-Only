@@ -18,6 +18,27 @@ enum PhotoMetadata {
         guard let metadata = CGImageSourceCopyMetadataAtIndex(source, 0, nil) else { return nil }
         return CGImageMetadataCopyStringValueWithPath(metadata, nil, path as CFString) as String?
     }
+    static func read(_ url: URL) throws -> Saved {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var candidates = [Saved]()
+        if let source = CGImageSourceCreateWithURL(url as CFURL,nil), let value = embedded(source),
+           let record = try? decoder.decode(ClassifierRecord.self,from:Data(value.utf8)) {
+            candidates.append(Saved(record:record,location:"Embedded XMP"))
+        }
+        let length = getxattr(url.path,attribute,nil,0,0,XATTR_NOFOLLOW)
+        if length > 0 && length <= 16*1024*1024 {
+            var data = Data(count:length)
+            let read = data.withUnsafeMutableBytes { getxattr(url.path,attribute,$0.baseAddress,$0.count,0,XATTR_NOFOLLOW) }
+            if read == length, let record = try? decoder.decode(ClassifierRecord.self,from:data) {
+                candidates.append(Saved(record:record,location:"macOS file metadata"))
+            }
+        }
+        guard let newest = candidates.max(by:{ $0.record.analyzedAt < $1.record.analyzedAt }) else {
+            throw FilterError.message("No saved classification on this file.")
+        }
+        return newest
+    }
     private static func setAttribute(_ data: Data, url: URL) throws {
         try data.withUnsafeBytes { bytes in
             guard setxattr(url.path, attribute, bytes.baseAddress, bytes.count, 0, XATTR_NOFOLLOW) == 0 else {

@@ -31,7 +31,7 @@ import UniformTypeIdentifiers
         var urls = [URL]()
         for bookmark in UserDefaults.standard.array(forKey: bookmarkKey) as? [Data] ?? [] {
             var stale = false
-            if let url = try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope,.withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale) { urls.append(url) }
+            if let url = (try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope,.withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale)) ?? (try? URL(resolvingBookmarkData:bookmark,options:.withoutUI,relativeTo:nil,bookmarkDataIsStale:&stale)) { urls.append(url) }
         }
         if urls.isEmpty { message = "Select the folder again to renew access." } else { load(urls, remember: true) }
     }
@@ -62,7 +62,7 @@ import UniformTypeIdentifiers
             }
             let (files,folders,errors) = await withTaskCancellationHandler(operation:{ await scan.value },onCancel:{scan.cancel()})
             if remember && !folders.isEmpty {
-                let data = folders.compactMap { try? $0.bookmarkData(options:.withSecurityScope,includingResourceValuesForKeys:nil,relativeTo:nil) }
+                let data = folders.compactMap { (try? $0.bookmarkData(options:.withSecurityScope,includingResourceValuesForKeys:nil,relativeTo:nil)) ?? (try? $0.bookmarkData()) }
                 if !data.isEmpty { UserDefaults.standard.set(data,forKey:bookmarkKey) }
             }
             let existing = Set(rows.map(\.id))
@@ -76,6 +76,13 @@ import UniformTypeIdentifiers
         guard !busy else { return }
         scopes.forEach { $0.stopAccessingSecurityScopedResource() }; scopes.removeAll()
         rows.removeAll(); selected = nil; message = ""
+    }
+    func readSelected() {
+        guard let selected, let i = rows.firstIndex(where:{ $0.id == selected }) else { return }
+        do {
+            let saved = try PhotoMetadata.read(selected)
+            rows[i].record = saved.record; rows[i].status = saved.location
+        } catch { message = error.localizedDescription }
     }
     func cancel() { worker?.cancel() }
     func run() {
@@ -110,6 +117,7 @@ struct ClassifierView: View {
             HStack {
                 Button("Add images or folders…") { library.choose() }.disabled(library.busy)
                 if library.hasFolders { Button("Open saved folders") { library.loadFolders() }.disabled(library.busy) }
+                Button("Read saved result") { library.readSelected() }.disabled(library.selected == nil || library.busy)
                 Button("Clear list") { library.clear() }.disabled(library.busy || library.rows.isEmpty)
                 Spacer()
                 if library.busy { Button("Cancel") { library.cancel() } }
