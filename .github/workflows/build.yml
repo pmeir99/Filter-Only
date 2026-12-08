@@ -34,7 +34,7 @@ jobs:
       - name: Prepare isolated Python
         run: |
           uv python install 3.12
-          uv venv --clear --seed --python 3.12 "$RUNNER_TEMP/filter-python"
+          uv venv --clear --seed --python 3.13 "$RUNNER_TEMP/filter-python"
           echo "$RUNNER_TEMP/filter-python/bin" >> "$GITHUB_PATH"
       - name: Locate verified model cache on this Mac
         run: |
@@ -51,14 +51,16 @@ jobs:
           for path in "$(xcode-select -p)" /Applications/Xcode*.app/Contents/Developer; do
             [[ -d "$path" ]] || continue
             sdk=$(DEVELOPER_DIR="$path" xcrun --sdk macosx --show-sdk-version) || continue
-            if (( ${sdk%%.*} >= 27 )); then
+            compiler=$(DEVELOPER_DIR="$path" xcrun swiftc --version | sed -nE 's/.*Swift version ([0-9]+)\.([0-9]+).*/\1 \2/p' | head -1)
+            read -r major minor <<< "$compiler"
+            if (( ${sdk%%.*} >= 27 && (major > 6 || (major == 6 && minor >= 4)) )); then
               echo "DEVELOPER_DIR=$path" >> "$GITHUB_ENV"
               echo "MACOSX_DEPLOYMENT_TARGET=27.0" >> "$GITHUB_ENV"
               echo "sdk=$(DEVELOPER_DIR="$path" xcrun --sdk macosx --show-sdk-build-version)" >> "$GITHUB_OUTPUT"
               exit 0
             fi
           done
-          echo "A macOS 27 SDK is required." >&2; exit 1
+          echo "Swift 6.4+ and the macOS 27 SDK are required." >&2; exit 1
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: .build/codec
@@ -72,6 +74,7 @@ jobs:
           mkdir -p dist/diagnostics
           exec > >(tee dist/diagnostics/mac-build.log) 2>&1
           export PATH="$RUNNER_TEMP/filter-python/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"
+          sysctl -n machdep.cpu.brand_string
           xcodebuild -version
           xcrun swiftc --version
           python3 --version

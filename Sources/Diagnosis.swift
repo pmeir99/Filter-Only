@@ -7,41 +7,45 @@ private struct Trial {
 
     static func matrix(_ base: Settings) -> [Trial] {
         var tests = [Trial]()
+        func appendTreatments(_ settings: Settings, _ prefix: String, shapes: [Shape]) {
+            for shape in shapes {
+                for style in Style.allCases {
+                    var trial = settings
+                    trial.shape = shape
+                    trial.style = style
+                    tests.append(Trial(name: [prefix, shape.rawValue, style.rawValue].joined(separator: " · "), settings: trial))
+                }
+            }
+        }
         for model in WorkflowModel.groups.flatMap({ $0.1 }) {
             var settings = base
             settings.workflowModel = model
             settings.automaticRouting = false
-            tests.append(Trial(name: model.label, settings: settings))
-        }
-        // Exercise each render treatment and target under automatic routing.
-        for target in Target.allCases {
-            for shape in (target == .skin ? [.silhouette] : Shape.allCases) {
-                for style in Style.allCases {
-                    var settings = base
-                    settings.workflowModel = nil
-                    settings.profile = .fast
-                    settings.automaticRouting = true
-                    settings.target = target
-                    settings.shape = shape
-                    settings.style = style
-                    settings.personDetails = true
-                    tests.append(Trial(name: ["Auto",target.rawValue,shape.rawValue,style.rawValue].joined(separator: " · "), settings: settings))
-                }
+            if model == .adult {
+                tests.append(Trial(name: model.label, settings: settings))
+            } else {
+                appendTreatments(settings, model.label, shapes: Shape.allCases)
             }
         }
-        for profile in Profile.allCases {
-            for recovery in [false,true] {
-                for block in [false,true] {
-                    var settings = base
-                    settings.workflowModel = nil
-                    settings.profile = profile
-                    settings.automaticRouting = false
-                    settings.artworkRecovery = recovery
-                    settings.nsfwBlock = block
-                    settings.personDetails = true
-                    let name = [profile.rawValue, recovery ? "Artwork on" : "Artwork off",
-                                block ? "NSFW on" : "NSFW off"].joined(separator: " · ")
-                    tests.append(Trial(name: name, settings: settings))
+        for automatic in [false, true] {
+            for profile in (automatic ? [.fast] : Profile.allCases) {
+                for target in Target.allCases {
+                    for recovery in [false, true] {
+                        for block in [false, true] {
+                            var settings = base
+                            settings.workflowModel = nil
+                            settings.profile = profile
+                            settings.automaticRouting = automatic
+                            settings.target = target
+                            settings.artworkRecovery = recovery
+                            settings.nsfwBlock = block
+                            settings.personDetails = true
+                            let prefix = [automatic ? "Auto" : profile.rawValue, target.rawValue,
+                                          recovery ? "Artwork on" : "Artwork off",
+                                          block ? "NSFW on" : "NSFW off"].joined(separator: " · ")
+                            appendTreatments(settings, prefix, shapes: Shape.allCases)
+                        }
+                    }
                 }
             }
         }
@@ -51,12 +55,14 @@ private struct Trial {
 
 private struct TrialReport: Encodable {
     let configuration: String
+    let settings: Settings
     let summary: Summary
     let frame: FrameRecord?
     let agreement: [String:Bool]
 
     init(_ trial: Trial, _ result: ResultFile, _ reference: ClassifierRecord) {
         configuration = trial.name
+        settings = trial.settings
         summary = result.summary
         frame = result.firstFrame
         var scores = [String:Bool]()
@@ -192,8 +198,8 @@ private struct TrialTotals: Codable {
                 try save(report,file)
                 totals[reference.style,default:[:]][test.name,default:TrialTotals()].add(report)
                 if result.summary.decision == "Failed" { issues += 1 }
-                try save(totals,output.appendingPathComponent("comparison-by-image-type.json"))
             }
+            try save(totals,output.appendingPathComponent("comparison-by-image-type.json"))
         }
         var rows = ["image_type,configuration,completed,failed,mean_ms,metric,matches,compared"]
         func quote(_ value: String) -> String { "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
