@@ -4,6 +4,12 @@ Filter Only is a native macOS workbench for filtering photos, animations, docume
 
 **[Download Filter Only for Apple silicon](https://github.com/pmeir99/Filter-Only/releases/latest/download/Filter-Only.zip)** · [Release results](https://github.com/pmeir99/Filter-Only/releases) · [Feature guide](docs/features.md) · [Format and model reference](docs/reference.md)
 
+## Diagnose classified photos
+
+Open **Diagnose**, select photos previously saved by **Classify**, and choose a report folder. Each photo gets its saved classification and one JSON file per configuration. The comparison CSV groups results by the classifier’s image type. The app exercises each detector and its supported mask treatments, then crosses automatic routing and fixed profiles with target, shape, treatment, artwork recovery and adult blocking. Geometry forced by the detector is tested once per treatment. Continuous settings such as blur strength keep their selected values. The adult-only model always applies its full-frame decision.
+
+Age and appearance scores use person boxes with at least 50% intersection over union. Unknown reference labels are excluded. These comparisons measure agreement with the saved classifier. The reference contains boxes rather than pixel masks.
+
 ## Use the app
 
 1. Unzip the release, move **Filter Only** to Applications and open it. The minimum version is macOS 27. Personal builds are ad-hoc signed. macOS may require approval in System Settings → Privacy & Security on the first launch.
@@ -47,7 +53,7 @@ Choose **Refresh configuration** to fetch the small declarative [filter configur
 
 ## Build and verify
 
-On an Apple silicon Mac with the macOS 27 SDK or newer, Xcode command line tools and Python 3.12, create a virtual environment, install `Tools/requirements.txt`, and run `bash build.sh`. Build-time downloads are pinned by SHA-256. The app bundles its compiled models, sample files, SVG rasterizer, FFmpeg 9.1 local codecs and update verifier. To run the same end-to-end checks as CI, use:
+On an Apple silicon Mac with the macOS 27 SDK or newer, Swift 6.4 or newer and Python 3.13, create a virtual environment, install `Tools/requirements.txt`, and run `bash build.sh`. Build-time downloads are pinned by SHA-256. The app bundles its compiled models, sample files, SVG rasterizer, FFmpeg 9.1 local codecs and update verifier. To run the same end-to-end checks as CI, use:
 
 ```sh
 "dist/Filter Only.app/Contents/MacOS/FilterOnly" --verify dist/diagnostics
