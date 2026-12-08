@@ -55,4 +55,4 @@ jobs:
           diff -qr XcodeSupport/Resources "$built/Contents/Resources"
           "$built/Contents/MacOS/FilterOnly" --verify "$tmp/checks"
           python3 Tests/check_window.py "$built/Contents/MacOS/FilterOnly" "$tmp/window.json"
-          gh release upload "$tag" "$tmp/Filter-Only-Xcode.zip" --clobber
+          gh release upload --repo "$GITHUB_REPOSITORY" "$tag" "$tmp/Filter-Only-Xcode.zip" --clobber
