@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// A comparison can run the configured filter or probe a specific bundled detector.
-enum WorkflowModel: Codable, Hashable {
+enum WorkflowModel: Codable, Hashable, Sendable {
     case people(Profile)
     case deepLab, objectBoxes, exposedSkin, yuNet, visionFaces, visionBodies, hands, attributes, adult
 

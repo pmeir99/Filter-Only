@@ -1,7 +1,7 @@
 import Foundation
 import ImageIO
 
-struct InputMetadata: Codable {
+struct InputMetadata: Codable, Sendable {
     let properties: [String: MetadataValue]
     let finderTags: [String]
     let classification: ClassifierRecord?
@@ -18,7 +18,7 @@ struct InputMetadata: Codable {
     }
 }
 
-indirect enum MetadataValue: Codable {
+indirect enum MetadataValue: Codable, Sendable {
     case string(String), number(Double), bool(Bool), array([MetadataValue]), object([String:MetadataValue])
     init(_ value: Any) {
         switch value {

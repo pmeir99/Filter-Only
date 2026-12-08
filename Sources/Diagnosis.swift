@@ -24,7 +24,8 @@ private struct Trial {
             if model == .adult {
                 tests.append(Trial(name: model.label, settings: settings))
             } else {
-                appendTreatments(settings, model.label, shapes: Shape.allCases)
+                let shapes: [Shape] = model.boxes ? [.rectangle] : (model == .exposedSkin ? [.silhouette] : Shape.allCases)
+                appendTreatments(settings, model.label, shapes: shapes)
             }
         }
         for automatic in [false, true] {
@@ -43,7 +44,7 @@ private struct Trial {
                             let prefix = [automatic ? "Auto" : profile.rawValue, target.rawValue,
                                           recovery ? "Artwork on" : "Artwork off",
                                           block ? "NSFW on" : "NSFW off"].joined(separator: " · ")
-                            appendTreatments(settings, prefix, shapes: Shape.allCases)
+                            appendTreatments(settings, prefix, shapes: target == .skin ? [.silhouette] : Shape.allCases)
                         }
                     }
                 }

@@ -5,7 +5,7 @@ enum FilterError: LocalizedError {
     var errorDescription: String? { if case let .message(message) = self { return message }; return nil }
 }
 
-enum Profile: String, Codable, CaseIterable {
+enum Profile: String, Codable, CaseIterable, Sendable {
     case fast = "YOLO26 Nano", detail = "YOLO26 Small", medium = "YOLO26 Medium"
     case large = "YOLO26 Large", extraLarge = "YOLO26 Extra Large"
     case vision = "Vision Fast", reference = "Proxy reference"
@@ -21,7 +21,7 @@ enum Profile: String, Codable, CaseIterable {
         }
     }
 }
-enum Target: String, Codable, CaseIterable {
+enum Target: String, Codable, CaseIterable, Sendable {
     case both = "People and skin", people = "People", skin = "Exposed skin"
     var label: String {
         switch self {
@@ -31,10 +31,10 @@ enum Target: String, Codable, CaseIterable {
         }
     }
 }
-enum Style: String, Codable, CaseIterable { case solid = "Solid", blur = "Blur", pixelate = "Pixelate" }
-enum Shape: String, Codable, CaseIterable { case silhouette = "Silhouette", extended = "Extended silhouette", rectangle = "Rectangle" }
+enum Style: String, Codable, CaseIterable, Sendable { case solid = "Solid", blur = "Blur", pixelate = "Pixelate" }
+enum Shape: String, Codable, CaseIterable, Sendable { case silhouette = "Silhouette", extended = "Extended silhouette", rectangle = "Rectangle" }
 
-struct Policy: Codable, Equatable {
+struct Policy: Codable, Equatable, Sendable {
     let schema, revision: Int
     let personConfidence, skinSeed, skinEdge: Double
     let minimumSkinPixels: Int
@@ -96,7 +96,7 @@ private actor PolicyCache {
     }
 }
 
-struct Settings: Codable, Equatable {
+struct Settings: Codable, Equatable, Sendable {
     var profile = Profile.fast
     var target = Target.both {
         didSet { if target != .skin { includeIsolatedSkin = target == .both } }

@@ -2,8 +2,8 @@ import CoreGraphics
 import Foundation
 
 func clockMS() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000 }
-struct Measurement: Codable { let stage: String; let ms: Double }
-struct Finding: Codable {
+struct Measurement: Codable, Sendable { let stage: String; let ms: Double }
+struct Finding: Codable, Sendable {
     let source: String
     let score: Double?
     let box: [Double]
@@ -12,7 +12,7 @@ struct Finding: Codable {
         box = [rect.minX, rect.minY, rect.width, rect.height]
     }
 }
-struct FrameRecord: Codable {
+struct FrameRecord: Codable, Sendable {
     let index: Int, width: Int, height: Int
     let timestampSeconds: Double?
     let decision, reason: String
@@ -28,14 +28,14 @@ struct FrameRecord: Codable {
     var personDetailsError: String?
 }
 
-struct AdultScreening: Codable {
+struct AdultScreening: Codable, Sendable {
     let illustrated, explicit, suggestive, score, threshold, ms, primaryScore: Double
     var artworkReviewed: Bool?
     let views: Int
     var blocksFrame: Bool { score >= threshold }
 }
 
-struct VideoMetrics: Codable {
+struct VideoMetrics: Codable, Sendable {
     let nominalFPS: Double?
     let durationSeconds: Double
     var limitedTo30FPS = false
@@ -73,7 +73,7 @@ final class ScanTimings {
         return try work()
     }
 }
-struct Summary: Codable {
+struct Summary: Codable, Sendable {
     var file: String, settings: Settings, policy: Policy
     var build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "local"
     var os = ProcessInfo.processInfo.operatingSystemVersionString

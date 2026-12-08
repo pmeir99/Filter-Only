@@ -3,7 +3,7 @@ import CoreVideo
 import Foundation
 import Vision
 
-struct PersonDetail: Codable {
+struct PersonDetail: Codable, Sendable {
     let index: Int
     let box: [Double]
     var faceBox: [Double]?

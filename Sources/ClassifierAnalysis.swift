@@ -3,11 +3,11 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-struct StyleEstimate: Codable, Equatable {
+struct StyleEstimate: Codable, Equatable, Sendable {
     let name: String
     let similarity: Float
 }
-struct ClassifierRecord: Codable {
+struct ClassifierRecord: Codable, Sendable {
     let schema = 1
     let build: String
     let style: String
