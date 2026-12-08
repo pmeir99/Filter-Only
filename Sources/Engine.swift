@@ -48,7 +48,9 @@ struct ResultFile: Sendable, Identifiable {
 }
 let workRoot = SessionStorage.directory
 
-final class Job {
+// One pipeline owns each job and awaits each serial media pass before accessing its results.
+// Cancellation is the only concurrent mutation and has its own lock.
+final class Job: @unchecked Sendable {
     let folder: URL
     let records: FileHandle
     let movieProgress: MovieProgress?
@@ -89,7 +91,7 @@ final class Job {
     }
     /// Vision and the codecs can wait for their own dispatch work. Suspend the
     /// caller while a regular dispatch worker runs this file's synchronous pass.
-    func onMediaQueue<T: Sendable>(_ work: sending @escaping () throws -> T) async throws -> T {
+    func onMediaQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
         try Task.checkCancellation()
         let cancellation = self.cancellation
         return try await withTaskCancellationHandler {

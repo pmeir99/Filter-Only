@@ -16,7 +16,8 @@ final class MovieReader {
         return nil
     }
 }
-private final class MovieWriter {
+// The scan queue relinquishes this writer before the caller finishes the export.
+private final class MovieWriter: @unchecked Sendable {
     let writer: AVAssetWriter, input: AVAssetWriterInput
     let adaptor: AVAssetWriterInputPixelBufferAdaptor
     let width, height: Int

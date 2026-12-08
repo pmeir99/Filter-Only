@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import ImageIO
 
 private struct Trial {
     let name: String
@@ -205,6 +206,22 @@ private struct TrialTotals: Codable {
                 continue
             }
             try save(reference,folder.appendingPathComponent("classification.json"))
+            // Keep the embedded reference immutable and measure fresh classifier output separately.
+            if let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
+                do {
+                    let start = clockMS()
+                    let observed = try ClassifierAnalysis.analyze(source)
+                    let elapsed = clockMS() - start
+                    try save(observed, folder.appendingPathComponent("classifier-observed.json"))
+                    try save(["Classifier analysis": elapsed], folder.appendingPathComponent("classifier-timing-ms.json"))
+                    try save(["Image type": observed.style == reference.style,
+                              "Person count": observed.personCount == reference.personCount,
+                              "NSFW": observed.nsfw == reference.nsfw], folder.appendingPathComponent("classifier-agreement.json"))
+                } catch {
+                    try save(["error": error.localizedDescription], folder.appendingPathComponent("classifier-error.json"))
+                    issues += 1
+                }
+            }
             for (i,test) in tests.enumerated() {
                 try Task.checkCancellation()
                 await status("\(index+1)/\(files.count) · \(url.lastPathComponent) · \(i+1)/\(tests.count) · " + test.name)

@@ -60,7 +60,7 @@ enum ClassifierAnalysis {
         if let issue = trace.personDetailsError { throw FilterError.message(issue) }
         let people = trace.personDetails ?? []
         return ClassifierRecord(build: Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "local",
-            style: style, alternatives: Array(ranked.prefix(3)), people: people, personCount: people.count, nsfw: adult.blocksFrame,
+            style: style, alternatives: ranked, people: people, personCount: people.count, nsfw: adult.blocksFrame,
             nsfwScore: adult.score, nsfwThreshold: adult.threshold, policyRevision: policy.revision, analyzedAt: Date())
     }
 }
