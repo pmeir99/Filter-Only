@@ -1,0 +1,58 @@
+name: Package complete Xcode project
+on:
+  push:
+    branches: [xcode/complete-project]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - name: Build and verify the downloadable project
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          root="$tmp/Filter-Only"
+          mkdir -p "$root"
+          git archive HEAD | tar -xf - -C "$root"
+          tag=v1.0.241
+          gh release download "$tag" -p Filter-Only.zip -D "$tmp"
+          ditto -x -k "$tmp/Filter-Only.zip" "$tmp/bin"
+          app="$tmp/bin/Filter Only.app"
+          codesign --verify --deep --strict "$app"
+          mkdir -p "$root/XcodeSupport/Generated" "$root/XcodeSupport/ModelInputs"
+          for item in Helpers Resources Info.plist; do ditto "$app/Contents/$item" "$root/XcodeSupport/$item"; done
+          cache="$HOME/Library/Caches/Filter Only Runner/Assets"
+          python3 - "$root" "$cache" <<'PY'
+          import hashlib, json, pathlib, shutil, sys
+          root, cache = map(pathlib.Path, sys.argv[1:])
+          manifest = json.loads((root/'Tools/assets.json').read_text())
+          for name, (_, digest) in manifest.items():
+              if name.startswith(('router-', 'classifier-', 'yolo26', 'adult-mobilenet', 'animeface')) or name.endswith(('.onnx','.tflite','.mlmodel')):
+                  asset = cache/name
+                  if hashlib.sha256(asset.read_bytes()).hexdigest() != digest:
+                      raise ValueError(name)
+                  shutil.copy2(asset, root/'XcodeSupport/ModelInputs'/name)
+          PY
+          python3 "$root/Tools/anime_model.py" "$cache/animeface.xml" "$root/XcodeSupport/Generated/AnimeWeights.h"
+          cd "$tmp"
+          ditto -c -k --keepParent Filter-Only Filter-Only-Xcode.zip
+          mkdir verify
+          ditto -x -k Filter-Only-Xcode.zip verify
+          cd verify/Filter-Only
+          git -C "$GITHUB_WORKSPACE" ls-files -z | while IFS= read -r -d '' path; do cmp "$path" "$GITHUB_WORKSPACE/$path"; done
+          xcodebuild -project FilterOnly.xcodeproj -scheme "Filter Only" -configuration Debug -derivedDataPath "$tmp/Derived" build > "$tmp/xcode.log" || { tail -120 "$tmp/xcode.log"; exit 1; }
+          built="$tmp/Derived/Build/Products/Debug/Filter Only.app"
+          codesign --verify --deep --strict "$built"
+          diff -qr XcodeSupport/Resources "$built/Contents/Resources"
+          "$built/Contents/MacOS/FilterOnly" --verify "$tmp/checks"
+          python3 Tests/check_window.py "$built/Contents/MacOS/FilterOnly" "$tmp/window.json"
+          gh release upload "$tag" "$tmp/Filter-Only-Xcode.zip" --clobber
