@@ -54,8 +54,13 @@ final class Job {
     let movieProgress: MovieProgress?
     let overlapDetectors: Bool
     private let mediaQueue = DispatchQueue(label: "com.pmeir99.filter-only.media", qos: .userInitiated)
-    private let cancellationLock = NSLock()
-    private var cancelled = false
+    private let cancellation = CancellationState()
+    private final class CancellationState: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cancelled = false
+        func cancel() { lock.withLock { cancelled = true } }
+        func check() throws { if lock.withLock({ cancelled }) { throw CancellationError() } }
+    }
     let start: Double
     var summary: Summary
     var firstFrame: FrameRecord?
@@ -84,23 +89,24 @@ final class Job {
     }
     /// Vision and the codecs can wait for their own dispatch work. Suspend the
     /// caller while a regular dispatch worker runs this file's synchronous pass.
-    func onMediaQueue<T>(_ work: @escaping () throws -> T) async throws -> T {
+    func onMediaQueue<T: Sendable>(_ work: sending @escaping () throws -> T) async throws -> T {
         try Task.checkCancellation()
+        let cancellation = self.cancellation
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 mediaQueue.async {
                     continuation.resume(with: Result {
-                        try self.checkCancellation()
+                        try cancellation.check()
                         return try autoreleasepool(invoking: work)
                     })
                 }
             }
         } onCancel: {
-            self.cancellationLock.withLock { self.cancelled = true }
+            cancellation.cancel()
         }
     }
     func checkCancellation() throws {
-        if cancellationLock.withLock({ cancelled }) { throw CancellationError() }
+        try cancellation.check()
     }
     func time<T>(_ stage: String, _ work: () throws -> T) rethrows -> T {
         let t = clockMS()

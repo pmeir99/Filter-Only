@@ -182,7 +182,7 @@ private struct TrialTotals: Codable {
     }
 
     private nonisolated static func measure(_ files: [URL], _ settings: Settings, _ output: URL,
-                                    status: (String) async -> Void) async throws -> Int {
+                                    status: @Sendable (String) async -> Void) async throws -> Int {
         let fm = FileManager.default, policy = try Policy.current(), tests = Trial.matrix(settings)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601

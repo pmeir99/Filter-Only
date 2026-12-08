@@ -230,8 +230,9 @@ func movie(_ url: URL, job: Job, originalFile: URL? = nil) async throws -> URL {
     let start = clockMS()
     progress?.stage(.audio, fraction: 0)
     let monitor = progress.map { tracker in
-        Task {
-            for await state in session.states(updateInterval: 0.25) {
+        let states = session.states(updateInterval: 0.25)
+        return Task {
+            for await state in states {
                 if Task.isCancelled { break }
                 if case let .exporting(value) = state { tracker.stage(.audio, fraction: value.fractionCompleted) }
             }
