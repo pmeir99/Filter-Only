@@ -71,10 +71,34 @@ private struct TrialReport: Encodable {
             if frame.adult?.blocksFrame != true {
                 if let people = frame.personDetails, frame.personDetailsError == nil {
                     scores["Person count"] = people.count == reference.personCount
+                    // Match people by normalized position before comparing their labels.
+                    func box(_ person: PersonDetail) -> CGRect {
+                        let v = person.box
+                        guard v.count == 4 else { return .null }
+                        return CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+                    }
+                    var available = people
+                    var matched = [PersonDetail?]()
+                    for expected in reference.people {
+                        let area = box(expected)
+                        func overlap(_ person: PersonDetail) -> Double {
+                            let other = box(person)
+                            let common = area.intersection(other)
+                            guard !common.isNull, !common.isEmpty else { return 0 }
+                            let intersection = common.width * common.height
+                            return intersection / (area.width * area.height + other.width * other.height - intersection)
+                        }
+                        if let best = available.indices.max(by: { overlap(available[$0]) < overlap(available[$1]) }),
+                           overlap(available[best]) >= 0.5 {
+                            matched.append(available.remove(at: best))
+                        } else {
+                            matched.append(nil)
+                        }
+                    }
                     for (key,field) in [("Age groups",\PersonDetail.ageGroup),("Presentations",\PersonDetail.presentation)] {
-                        let expected = reference.people.map { $0[keyPath:field] }.sorted()
-                        if !expected.isEmpty && expected.count == reference.personCount && !expected.contains("Unknown") {
-                            scores[key] = expected == people.map { $0[keyPath:field] }.sorted()
+                        let labeled = reference.people.indices.filter { reference.people[$0][keyPath:field] != "Unknown" }
+                        if !labeled.isEmpty {
+                            scores[key] = labeled.allSatisfy { matched[$0]?[keyPath:field] == reference.people[$0][keyPath:field] }
                         }
                     }
                 }

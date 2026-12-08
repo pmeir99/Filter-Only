@@ -126,7 +126,21 @@ func verifyBundle(_ output: URL) async throws {
     }
 }
 let args = CommandLine.arguments
-if args.count == 3 && args[1] == "--verify-released" {
+if args == [args[0], "--audit-update-cleanup"] {
+    let directory = FileManager.default.temporaryDirectory
+    func candidates() throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("FilterOnly-") && UUID(uuidString: String($0.lastPathComponent.dropFirst(11))) != nil }
+    }
+    do {
+        let before = try candidates()
+        SessionStorage.cleanLegacyUpdates()
+        let after = try candidates()
+        print("Temporary directory: " + directory.resolvingSymlinksInPath().path)
+        print("Removed: " + Set(before).subtracting(after).map(\.lastPathComponent).sorted().joined(separator: ", "))
+        print("Remaining: " + after.map(\.lastPathComponent).sorted().joined(separator: ", "))
+    } catch { print(error.localizedDescription); exit(1) }
+} else if args.count == 3 && args[1] == "--verify-released" {
     Task {
         do {
             defer { try? FileManager.default.removeItem(at: workRoot) }

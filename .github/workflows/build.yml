@@ -89,6 +89,7 @@ jobs:
           ditto -x -k dist/Filter-Only.zip "$RUNNER_TEMP/Relocated Filter"
           app="$RUNNER_TEMP/Relocated Filter/Filter Only.app"
           codesign --verify --deep --strict "$app"
+          (sysctl -n machdep.cpu.brand_string; "$app/Contents/MacOS/FilterOnly" --audit-update-cleanup) | tee dist/diagnostics/update-cleanup.txt
           bash Tests/update_swap.sh "$app/Contents/Helpers/replace"
           python3 Tests/check_window.py "$app/Contents/MacOS/FilterOnly" "$PWD/dist/diagnostics/window.json" 2> >(tee dist/diagnostics/window-errors.log >&2)
       - name: Verify media outputs and signed updates
