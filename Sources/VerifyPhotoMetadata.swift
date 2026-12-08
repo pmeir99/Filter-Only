@@ -17,7 +17,7 @@ func verifyPhotoMetadata(_ samples: [Sample]) throws {
         let saved = try PhotoMetadata.classify(url)
         guard saved.location.contains("EXIF User Comment") else { throw FilterError.message("JPEG metadata did not embed: " + saved.location) }
         guard saved.record.personCount > 0 else { throw FilterError.message("Classifier missed the portrait subject") }
-        guard saved.record.alternatives.count == 3 else { throw FilterError.message("Classifier did not rank three styles") }
+        guard saved.record.alternatives.count == 10 else { throw FilterError.message("Classifier did not rank all ten styles") }
         guard let source = CGImageSourceCreateWithURL(url as CFURL,nil), let value = PhotoMetadata.embedded(source) else { throw FilterError.message("Missing XMP in replaced original") }
         guard value == String(decoding:try PhotoMetadata.json(saved.record),as:UTF8.self) else { throw FilterError.message("Metadata did not round-trip in replaced original") }
         let snapshot = InputMetadata.capture(url)
