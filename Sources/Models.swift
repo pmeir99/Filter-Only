@@ -10,7 +10,7 @@ let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
 
 /// A gallery can decode and prepare several files at once. Synchronous
 /// predictions on the same shared model instance take turns.
-final class SharedModel<Model> {
+final class SharedModel<Model>: @unchecked Sendable {
     private let model: Model
     private let lock = NSLock()
     init(_ model: Model) { self.model = model }
@@ -19,7 +19,7 @@ final class SharedModel<Model> {
     }
 }
 
-private final class ModelStore {
+private final class ModelStore: @unchecked Sendable {
     static let shared = ModelStore()
     private var models = [String: SharedModel<MLModel>]()
     private var inputPools = [Int: CVPixelBufferPool]()

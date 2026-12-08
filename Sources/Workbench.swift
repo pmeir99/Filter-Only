@@ -1,4 +1,4 @@
-private let workbenchDefaults: UserDefaults = CommandLine.arguments.contains("--verify-window")
+@MainActor private let workbenchDefaults: UserDefaults = CommandLine.arguments.contains("--verify-window")
     ? UserDefaults(suiteName: "com.pmeir99.filter-only.verify." + UUID().uuidString)! : .standard
 
 import AppKit
@@ -613,6 +613,7 @@ struct TraceView: View {
         }.padding(20).frame(width:650,height:510)
         .task(id:index) {
             let i = index
+            let result = self.result
             let content = await Task.detached(priority:.userInitiated) { () -> (FrameRecord?, String) in
                 do {
                     let frame = try result.frame(at: i)

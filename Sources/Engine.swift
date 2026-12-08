@@ -3,7 +3,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import Foundation
 
-struct ResultFile: Identifiable {
+struct ResultFile: Sendable, Identifiable {
     let id = UUID()
     let summary: Summary
     let output, preview, originalPreview: URL?

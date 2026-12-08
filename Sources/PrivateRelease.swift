@@ -2,11 +2,11 @@ import Foundation
 import Security
 
 enum PrivateRelease {
-    private static let query: [String: Any] = [
+    private static var query: [String: Any] { [
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: "com.pmeir99.filter-only.github",
         kSecAttrAccount as String: "private-releases"
-    ]
+    ] }
     static func save(_ token: String) throws {
         let value = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, !value.contains(where: { $0.isWhitespace }) else { throw FilterError.message("Enter a GitHub access token.") }

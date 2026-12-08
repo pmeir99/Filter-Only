@@ -3,7 +3,7 @@ import ImageIO
 import SwiftUI
 
 struct GalleryItem: Identifiable {
-    enum Status {
+    enum Status: Sendable {
         case queued, filtering(MovieProgress?), finished(ResultFile, CGImage?), failed(String), cancelled
 
         var pending: Bool {
